@@ -3,7 +3,7 @@ import { createClient } from "@supabase/supabase-js";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { localRequest, identity } from "../../../lib/session";
-import { transaction, scoped, one } from "../../../lib/db";
+import { transaction, scoped, one, demoDir } from "../../../lib/db";
 export async function GET(r: NextRequest) {
   const user = await identity(r),
     key = r.nextUrl.searchParams.get("key") || "";
@@ -25,13 +25,7 @@ export async function GET(r: NextRequest) {
     try {
       return new Response(
         new Uint8Array(
-          await readFile(
-            path.resolve(
-              process.env.DEMO_DIR || ".adopt-demo",
-              "private",
-              key,
-            ),
-          ),
+          await readFile(path.join(demoDir(), "private", key)),
         ),
         {
           headers: {

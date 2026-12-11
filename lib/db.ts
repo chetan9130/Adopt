@@ -3,6 +3,16 @@ import path from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import { Pool } from "pg";
 export const hosted = Boolean(process.env.DATABASE_URL);
+export const demoDir = () =>
+  path.resolve(
+    process.env.DEMO_DIR ||
+      (process.env.VERCEL ? "/tmp/adopt-demo" : ".adopt-demo"),
+  );
+export const demoEnabled = () =>
+  !hosted &&
+  (process.env.NODE_ENV !== "production" ||
+    process.env.ALLOW_LOCAL_DEMO === "true" ||
+    Boolean(process.env.VERCEL));
 type Rows = { rows: any[] };
 export type DB = { query: (sql: string, args?: any[]) => Promise<Rows> };
 const cache = globalThis as typeof globalThis & {
@@ -11,16 +21,18 @@ const cache = globalThis as typeof globalThis & {
   adoptPool?: Pool;
 };
 async function local() {
-  if (
-    process.env.NODE_ENV === "production" &&
-    process.env.ALLOW_LOCAL_DEMO !== "true"
-  )
+  if (!demoEnabled())
     throw Error("Configure hosted services or enable the local demo.");
   if (!cache.adoptLocal)
     cache.adoptLocal = (async () => {
-      const dir = path.resolve(process.env.DEMO_DIR || ".adopt-demo");
-      await mkdir(dir, { recursive: true });
-      const db = new PGlite(dir);
+      let db: PGlite;
+      if (process.env.VERCEL && !process.env.DEMO_DIR) {
+        db = new PGlite();
+      } else {
+        const dir = demoDir();
+        await mkdir(dir, { recursive: true });
+        db = new PGlite(dir);
+      }
       if (
         !(await db.query("select 1 from pg_namespace where nspname='adoption'"))
           .rows.length
@@ -30,7 +42,7 @@ async function local() {
             "supabase/migrations/001_platform.sql",
             "supabase/seed.sql",
           ])
-            await tx.exec(await readFile(path.resolve(file), "utf8"));
+            await tx.exec(await readFile(path.join(process.cwd(), file), "utf8"));
         });
       }
       return db;
@@ -47,7 +59,7 @@ async function local() {
             "supabase/migrations/003_catalog.sql",
             "supabase/seed_content.sql",
           ])
-            await tx.exec(await readFile(path.resolve(file), "utf8"));
+            await tx.exec(await readFile(path.join(process.cwd(), file), "utf8"));
         }
       });
       return db;

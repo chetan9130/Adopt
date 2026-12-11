@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { writeFile, mkdir } from "node:fs/promises";
 import path from "node:path";
 import { identity, localRequest } from "../../../lib/session";
+import { demoDir } from "../../../lib/db";
 import { createClient } from "@supabase/supabase-js";
 export async function POST(r: NextRequest) {
   const user = await identity(r);
@@ -24,8 +25,8 @@ export async function POST(r: NextRequest) {
   const key = crypto.randomUUID() + "." + ext[file.type];
   const bytes = Buffer.from(await file.arrayBuffer());
   if (localRequest(r)) {
-    const dir = path.resolve(
-      process.env.DEMO_DIR || ".adopt-demo",
+    const dir = path.join(
+      demoDir(),
       privateFile ? path.join("private", user.id) : "photos",
     );
     await mkdir(dir, { recursive: true });

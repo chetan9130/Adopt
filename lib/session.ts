@@ -5,9 +5,10 @@ export const demoAccount = (n: number) =>
   "00000000-0000-4000-8000-00000000000" + n;
 export const localRequest = (r: NextRequest) =>
   !hosted &&
-  ["localhost", "127.0.0.1", "[::1]"].includes(r.nextUrl.hostname) &&
-  (process.env.NODE_ENV !== "production" ||
-    process.env.ALLOW_LOCAL_DEMO === "true");
+  (Boolean(process.env.VERCEL) ||
+    (["localhost", "127.0.0.1", "[::1]"].includes(r.nextUrl.hostname) &&
+      (process.env.NODE_ENV !== "production" ||
+        process.env.ALLOW_LOCAL_DEMO === "true")));
 export async function identity(r: NextRequest) {
   if (localRequest(r)) {
     const n = r.cookies.get("demo-account")?.value;

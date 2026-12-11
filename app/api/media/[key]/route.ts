@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { NextRequest } from "next/server";
 import { localRequest } from "../../../../lib/session";
+import { demoDir } from "../../../../lib/db";
 export async function GET(
   r: NextRequest,
   { params }: { params: Promise<{ key: string }> },
@@ -12,9 +13,7 @@ export async function GET(
   try {
     return new Response(
       new Uint8Array(
-        await readFile(
-          path.resolve(process.env.DEMO_DIR || ".adopt-demo", "photos", key),
-        ),
+        await readFile(path.join(demoDir(), "photos", key)),
       ),
       {
         headers: {
