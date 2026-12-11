@@ -131,6 +131,9 @@ header {
   font-weight: 850;
   font-size: 15px;
 }
+.mainNav a {
+  gap: 6px;
+}
 .accountArea {
   gap: 10px;
   position: relative;

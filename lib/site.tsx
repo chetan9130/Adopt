@@ -16,13 +16,14 @@ import { Home, Brand, Card, Stories } from "./home";
 import { Profile, Browse } from "./browse";
 import { Dashboard } from "./dashboard";
 import { api, auth, shop, formData } from "./client";
+const shopHref = shop || "/shop";
 const nav = [
   ["Dogs", "/pets?species=Dog"],
   ["Cats", "/pets?species=Cat"],
   ["Other pets", "/pets?species=Other"],
   ["Shelters & rescues", "/shelters"],
   ["Happy tails", "/stories"],
-  ...(shop ? [["Shop to support", shop]] : []),
+  ["Shop now", shopHref],
 ];
 function Login({
   demo,
@@ -360,6 +361,35 @@ export default function Site({ initial }: { initial?: any }) {
         <Stories stories={data.stories} />
       </main>
     );
+  else if (path === "/shop")
+    content = (
+      <main className="wrap inside">
+        <h1>Shop to Support</h1>
+        <section className="shopBanner">
+          <ShoppingBag />
+          <div>
+            <h2>Gifts for people who love pets</h2>
+            <p>
+              Every purchase helps support local shelters, rescues, and
+              adoptable pets finding their forever homes.
+            </p>
+          </div>
+          <img
+            src="/media/shop.webp"
+            alt="Illustration of paw-print and heart-themed gifts"
+          />
+          {shop ? (
+            <a className="red" href={shop}>
+              Visit store <ArrowRight size={16} />
+            </a>
+          ) : (
+            <Link className="red" href="/pets">
+              Browse pets <ArrowRight size={16} />
+            </Link>
+          )}
+        </section>
+      </main>
+    );
   else
     content = (
       <main className="wrap inside">
@@ -379,7 +409,7 @@ export default function Site({ initial }: { initial?: any }) {
           <nav className={"mainNav " + (menu ? "open" : "")}>
             {nav.map(([t, l]) => (
               <Link key={t} href={l}>
-                {l === shop && <ShoppingBag size={16} />} {t}
+                {l === shopHref && <ShoppingBag size={16} />} {t}
               </Link>
             ))}
           </nav>
