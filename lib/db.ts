@@ -1,0 +1,91 @@
+import { readFile, mkdir } from "node:fs/promises";
+import path from "node:path";
+import { PGlite } from "@electric-sql/pglite";
+import { Pool } from "pg";
+export const hosted = Boolean(process.env.DATABASE_URL);
+type Rows = { rows: any[] };
+export type DB = { query: (sql: string, args?: any[]) => Promise<Rows> };
+const cache = globalThis as typeof globalThis & {
+  adoptLocal?: Promise<PGlite>;
+  adoptCatalog?: Promise<PGlite>;
+  adoptPool?: Pool;
+};
+async function local() {
+  if (
+    process.env.NODE_ENV === "production" &&
+    process.env.ALLOW_LOCAL_DEMO !== "true"
+  )
+    throw Error("Configure hosted services or enable the local demo.");
+  if (!cache.adoptLocal)
+    cache.adoptLocal = (async () => {
+      const dir = path.resolve(process.env.DEMO_DIR || ".adopt-demo");
+      await mkdir(dir, { recursive: true });
+      const db = new PGlite(dir);
+      if (
+        !(await db.query("select 1 from pg_namespace where nspname='adoption'"))
+          .rows.length
+      ) {
+        await db.transaction(async (tx) => {
+          for (const file of [
+            "supabase/migrations/001_platform.sql",
+            "supabase/seed.sql",
+          ])
+            await tx.exec(await readFile(path.resolve(file), "utf8"));
+        });
+      }
+      return db;
+    })();
+  if (!cache.adoptCatalog)
+    cache.adoptCatalog = (async () => {
+      const db = await cache.adoptLocal!;
+      await db.transaction(async (tx) => {
+        const schema = await tx.query<{ existing: string | null }>(
+          "select to_regclass('adoption.stories')::text existing",
+        );
+        if (!schema.rows[0].existing) {
+          for (const file of [
+            "supabase/migrations/003_catalog.sql",
+            "supabase/seed_content.sql",
+          ])
+            await tx.exec(await readFile(path.resolve(file), "utf8"));
+        }
+      });
+      return db;
+    })().catch((error) => {
+      cache.adoptCatalog = undefined;
+      throw error;
+    });
+  return cache.adoptCatalog;
+}
+export async function transaction<T>(run: (db: DB) => Promise<T>): Promise<T> {
+  if (!hosted) return (await local()).transaction((tx) => run(tx));
+  const pool = (cache.adoptPool ??= new Pool({
+    connectionString: process.env.DATABASE_URL,
+    max: 5,
+  }));
+  const c = await pool.connect();
+  try {
+    await c.query("begin");
+    const result = await run(c);
+    await c.query("commit");
+    return result;
+  } catch (e) {
+    await c.query("rollback");
+    throw e;
+  } finally {
+    c.release();
+  }
+}
+export async function scoped(db: DB, id: string) {
+  await db.query("set local search_path=adoption,public");
+  await db.query("select set_config('adoption.actor',$1,true)", [id]);
+  await db.query("set local role adoption_api");
+}
+export async function privileged<T>(db: DB, run: () => Promise<T>) {
+  await db.query("reset role");
+  const result = await run();
+  await db.query("set local role adoption_api");
+  return result;
+}
+export const one = async (db: DB, s: string, a: any[] = []) =>
+  (await db.query(s, a)).rows[0];

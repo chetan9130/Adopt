@@ -1,0 +1,452 @@
+"use client";
+import Link from "next/link";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useState, useEffect } from "react";
+import {
+  UserRound,
+  Menu,
+  X,
+  Heart,
+  Bell,
+  ArrowRight,
+  ShoppingBag,
+  PawPrint,
+} from "lucide-react";
+import { Home, Brand, Card, Stories } from "./home";
+import { Profile, Browse } from "./browse";
+import { Dashboard } from "./dashboard";
+import { api, auth, shop, formData } from "./client";
+const nav = [
+  ["Dogs", "/pets?species=Dog"],
+  ["Cats", "/pets?species=Cat"],
+  ["Other pets", "/pets?species=Other"],
+  ["Shelters & rescues", "/shelters"],
+  ["Happy tails", "/stories"],
+  ...(shop ? [["Shop to support", shop]] : []),
+];
+function Login({
+  demo,
+  complete,
+  message,
+}: {
+  demo: boolean;
+  complete: any;
+  message: any;
+}) {
+  const [register, set] = useState(false);
+  return (
+    <main className="wrap inside">
+      <div className="login panel">
+        <PawPrint color="#d72233" />
+        <h1>{register ? "Create an account" : "Welcome back"}</h1>
+        {auth && (
+          <form
+            className="formGrid"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const { email, password } = formData(e.currentTarget);
+              try {
+                const result = register
+                  ? await auth!.auth.signUp({ email, password })
+                  : await auth!.auth.signInWithPassword({ email, password });
+                if (result.error) throw result.error;
+                if (result.data.session) complete();
+                else message("Check your email to confirm your account.");
+              } catch (err: any) {
+                message(err.message);
+              }
+            }}
+          >
+            <label>
+              Email
+              <input type="email" required name="email" />
+            </label>
+            <label>
+              Password
+              <input type="password" minLength={8} required name="password" />
+            </label>
+            <button className="red">
+              {register ? "Create account" : "Sign in"}
+            </button>
+            <button type="button" onClick={() => set(!register)}>
+              {register ? "Sign in instead" : "Create an account"}
+            </button>
+          </form>
+        )}
+        {demo && (
+          <>
+            <p>Explore the local demo with one of these accounts.</p>
+            <div className="formGrid">
+              {["Adopter", "Private owner", "Shelter", "Administrator"].map(
+                (r, i) => (
+                  <button
+                    key={r}
+                    onClick={async () => {
+                      try {
+                        await api({ action: "demo", role: i + 1 });
+                        complete();
+                      } catch (err: any) {
+                        message(err.message);
+                      }
+                    }}
+                  >
+                    {r}
+                    <ArrowRight size={16} />
+                  </button>
+                ),
+              )}
+            </div>
+          </>
+        )}
+        {!auth && !demo && (
+          <p>Sign-in requires a configured Supabase project.</p>
+        )}
+      </div>
+    </main>
+  );
+}
+function Footer({ message, demo }: { message: any; demo: boolean }) {
+  return (
+    <footer>
+      <div className="wrap footGrid">
+        <div>
+          <Brand />
+          <p>
+            Connecting loving people with adoptable pets. Because every pet
+            deserves a home. <Heart size={13} fill="#e43a43" />
+          </p>
+        </div>
+        <div>
+          <b>Explore</b>
+          {nav.map(([t, l]) => (
+            <Link key={t} href={l}>
+              {t}
+            </Link>
+          ))}
+        </div>
+        <div>
+          <b>For caregivers</b>
+          <Link href="/list">List a pet</Link>
+          <Link href="/organizations/new">Register a rescue</Link>
+          <Link href="/dashboard">My dashboard</Link>
+        </div>
+        <div>
+          <b>
+            Stay in the loop <Heart size={13} fill="#e43a43" />
+          </b>
+          <p>Get adoption stories and news in your inbox.</p>
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const f = e.currentTarget;
+              try {
+                await api({ action: "newsletter", ...formData(f) });
+                message("You’re subscribed to the newsletter.");
+                f.reset();
+              } catch (err: any) {
+                message(err.message);
+              }
+            }}
+          >
+            <input
+              aria-label="Newsletter email"
+              type="email"
+              name="email"
+              required
+              placeholder="Your email address"
+            />
+            <button>Subscribe</button>
+          </form>
+        </div>
+      </div>
+      <div className="wrap socialLinks">
+        {[
+          ["Instagram", process.env.NEXT_PUBLIC_INSTAGRAM_URL],
+          ["Facebook", process.env.NEXT_PUBLIC_FACEBOOK_URL],
+        ]
+          .filter(([, url]) => url)
+          .map(([name, url]) => (
+            <a key={name} href={url}>
+              {name}
+            </a>
+          ))}
+      </div>
+      <div className="wrap footEnd">
+        <span>© Adopt Don’t Shop {demo ? " · Demo pets and stories" : ""}</span>
+        <Link href="/privacy">Privacy</Link>
+        <Link href="/terms">Terms of use</Link>
+        <Link href="/accessibility">Accessibility</Link>
+      </div>
+    </footer>
+  );
+}
+const info: Record<string, [string, string]> = {
+  "/privacy": [
+    "Privacy",
+    "Public profiles display a pet’s approximate location. Applications, meeting arrangements and adoption agreements are accessible to the people involved in the adoption. You can manage new pet alerts in your dashboard.",
+  ],
+  "/terms": [
+    "Terms of use",
+    "Provide accurate information about pets and your organization. Only upload photographs and documents you have permission to share. Caregivers review applications and coordinate meetings directly with applicants.",
+  ],
+  "/accessibility": [
+    "Accessibility",
+    "Search, listings, and application forms support keyboard navigation. Use the labeled controls to filter pets and follow application updates in your dashboard.",
+  ],
+};
+export default function Site({ initial }: { initial?: any }) {
+  const path = usePathname(),
+    router = useRouter(),
+    params = useSearchParams();
+  const [data, set] = useState<any>(initial),
+    [error, setError] = useState(""),
+    [version, reload] = useState(0),
+    [menu, setMenu] = useState(false),
+    [account, setAccount] = useState(false),
+    [msg, message] = useState("");
+  useEffect(() => {
+    let alive = true;
+    api()
+      .then((d) => {
+        if (alive) {
+          set(d);
+          setError("");
+        }
+      })
+      .catch((e) => alive && setError(e.message));
+    return () => {
+      alive = false;
+    };
+  }, [version, path]);
+  useEffect(() => {
+    setMenu(false);
+    setAccount(false);
+  }, [path, params]);
+  useEffect(() => {
+    if (!msg) return;
+    const t = setTimeout(() => message(""), 5200);
+    return () => clearTimeout(t);
+  }, [msg]);
+  const login = () =>
+    router.push(
+      "/signin?next=" +
+        encodeURIComponent(path + (params.size ? "?" + params : "")),
+    );
+  const action = async (body: any, success: string) => {
+    if (!data?.user) {
+      login();
+      return false;
+    }
+    try {
+      await api(body);
+      message(success);
+      reload((n) => n + 1);
+      return true;
+    } catch (e: any) {
+      message(e.message);
+      return false;
+    }
+  };
+  const fav = (p: any) =>
+    action(
+      { action: "favorite", pet: p.id, on: !data.favorites.includes(p.id) },
+      data.favorites.includes(p.id)
+        ? "Pet removed from favorites."
+        : "Pet saved to favorites.",
+    );
+  const card = (p: any) => (
+    <Card key={p.id} p={p} fav={data.favorites.includes(p.id)} onFav={fav} />
+  );
+  const complete = () => {
+    reload((n) => n + 1);
+    const next = params.get("next") || "/dashboard";
+    router.replace(
+      next.startsWith("/") && !next.startsWith("//") && !next.includes("\\")
+        ? next
+        : "/dashboard",
+    );
+  };
+  let content;
+  if (error)
+    content = (
+      <main className="inside wrap">
+        <h1>Unable to load pets</h1>
+        <p>{error}</p>
+        <button onClick={() => reload((n) => n + 1)}>Try again</button>
+      </main>
+    );
+  else if (!data)
+    content = (
+      <main className="inside wrap" aria-busy="true">
+        Loading adoptable pets…
+      </main>
+    );
+  else if (path === "/") content = <Home data={data} card={card} />;
+  else if (path === "/pets")
+    content = <Browse data={data} card={card} action={action} />;
+  else if (path.startsWith("/pets/")) {
+    const p = data.pets.find((x: any) => x.id === path.split("/")[2]);
+    content = p ? (
+      <Profile
+        key={p.id}
+        p={p}
+        fav={data.favorites.includes(p.id)}
+        onFav={fav}
+        action={action}
+        message={message}
+      />
+    ) : (
+      <main className="wrap inside">
+        <h1>Pet unavailable</h1>
+        <Link href="/pets">Browse adoptable pets</Link>
+      </main>
+    );
+  } else if (path === "/signin")
+    content = <Login demo={data.demo} complete={complete} message={message} />;
+  else if (
+    ["/dashboard", "/notifications", "/list", "/organizations/new"].includes(
+      path,
+    )
+  )
+    content = data.user ? (
+      <Dashboard
+        key={path + params.toString() + data.user}
+        path={path}
+        version={version}
+        action={action}
+        message={message}
+        card={card}
+      />
+    ) : (
+      <main className="wrap inside">
+        <h1>
+          {path === "/list"
+            ? "List a pet"
+            : path === "/organizations/new"
+              ? "Register your organization"
+              : "Your dashboard"}
+        </h1>
+        <p>Sign in to continue.</p>
+        <button className="red" onClick={login}>
+          Sign in
+        </button>
+      </main>
+    );
+  else if (path === "/shelters")
+    content = (
+      <main className="wrap inside">
+        <h1>Shelters & rescues</h1>
+        {data.organizations.map((o: any) => (
+          <section className="panel" key={o.id}>
+            <h2>{o.name}</h2>
+            <p>{o.description}</p>
+            <div className="resultGrid">
+              {data.pets
+                .filter((p: any) => p.org === o.id && p.status === "available")
+                .map(card)}
+            </div>
+          </section>
+        ))}
+        <Link className="orange" href="/organizations/new">
+          Register a shelter <ArrowRight size={16} />
+        </Link>
+      </main>
+    );
+  else if (path === "/stories")
+    content = (
+      <main className="wrap inside">
+        <h1>Happy Tails</h1>
+        <p>Meet the people and pets behind our adoption stories.</p>
+        <Stories stories={data.stories} />
+      </main>
+    );
+  else
+    content = (
+      <main className="wrap inside">
+        <h1>{info[path]?.[0] || "Page not found"}</h1>
+        <p>{info[path]?.[1]}</p>
+        <Link href="/">Back to home</Link>
+      </main>
+    );
+  return (
+    <>
+      <a className="skip" href="#content">
+        Skip to content
+      </a>
+      <header>
+        <div className="wrap head">
+          <Brand />
+          <nav className={"mainNav " + (menu ? "open" : "")}>
+            {nav.map(([t, l]) => (
+              <Link key={t} href={l}>
+                {l === shop && <ShoppingBag size={16} />} {t}
+              </Link>
+            ))}
+          </nav>
+          <div className="accountArea">
+            {data?.user ? (
+              <>
+                <Link
+                  href="/notifications"
+                  aria-label={"Notifications, " + data.unread + " unread"}
+                >
+                  <Bell size={19} />
+                </Link>
+                <button
+                  className="sign"
+                  aria-expanded={account}
+                  onClick={() => setAccount(!account)}
+                >
+                  <UserRound size={16} />
+                  Account
+                </button>
+                {account && (
+                  <div className="dropdown">
+                    <Link href="/dashboard">My dashboard</Link>
+                    <button
+                      onClick={async () => {
+                        try {
+                          if (data.demo) await api({ action: "demo", role: 0 });
+                          else await auth?.auth.signOut();
+                          setAccount(false);
+                          reload((n) => n + 1);
+                          router.push("/");
+                        } catch (e: any) {
+                          message(e.message);
+                        }
+                      }}
+                    >
+                      Sign out
+                    </button>
+                  </div>
+                )}
+              </>
+            ) : (
+              <button className="sign" onClick={login}>
+                <UserRound size={15} /> Sign in
+              </button>
+            )}
+            <button
+              className="menuBtn"
+              aria-label="Toggle navigation"
+              aria-expanded={menu}
+              onClick={() => setMenu(!menu)}
+            >
+              {menu ? <X /> : <Menu />}
+            </button>
+          </div>
+        </div>
+      </header>
+      <div id="content">{content}</div>
+      <Footer message={message} demo={!!data?.demo} />
+      {msg && (
+        <div className="toast" role="status">
+          {msg}
+          <button aria-label="Dismiss" onClick={() => message("")}>
+            <X size={16} />
+          </button>
+        </div>
+      )}
+    </>
+  );
+}

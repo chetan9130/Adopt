@@ -1,0 +1,54 @@
+import { NextRequest, NextResponse } from "next/server";
+import { writeFile, mkdir } from "node:fs/promises";
+import path from "node:path";
+import { identity, localRequest } from "../../../lib/session";
+import { createClient } from "@supabase/supabase-js";
+export async function POST(r: NextRequest) {
+  const user = await identity(r);
+  if (!user)
+    return NextResponse.json({ error: "Sign in first." }, { status: 401 });
+  const f = await r.formData(),
+    file = f.get("file"),
+    privateFile = f.get("private") === "true";
+  const ext: Record<string, string> = {
+    "image/jpeg": "jpg",
+    "image/png": "png",
+    "image/webp": "webp",
+    ...(privateFile ? { "application/pdf": "pdf" } : {}),
+  };
+  if (!(file instanceof File) || !ext[file.type] || file.size > 5242880)
+    return NextResponse.json(
+      { error: "Choose a supported file under 5 MB." },
+      { status: 400 },
+    );
+  const key = crypto.randomUUID() + "." + ext[file.type];
+  const bytes = Buffer.from(await file.arrayBuffer());
+  if (localRequest(r)) {
+    const dir = path.resolve(
+      process.env.DEMO_DIR || ".adopt-demo",
+      privateFile ? path.join("private", user.id) : "photos",
+    );
+    await mkdir(dir, { recursive: true });
+    await writeFile(path.join(dir, key), bytes);
+    return NextResponse.json({
+      url: privateFile ? user.id + "/" + key : "/api/media/" + key,
+    });
+  }
+  const supa = createClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+    { global: { headers: { Authorization: r.headers.get("authorization")! } } },
+  );
+  const bucket = supa.storage.from(
+    privateFile ? "adoption-private" : "pet-photos",
+  );
+  const dest = user.id + "/" + key;
+  const { error } = await bucket.upload(dest, bytes, {
+    contentType: file.type,
+  });
+  return error
+    ? NextResponse.json({ error: "Upload failed." }, { status: 400 })
+    : NextResponse.json({
+        url: privateFile ? dest : bucket.getPublicUrl(dest).data.publicUrl,
+      });
+}

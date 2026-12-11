@@ -1,0 +1,10 @@
+set search_path=adoption,public;
+create table stories(id uuid primary key default gen_random_uuid(),names text not null,quote text not null,photo text not null,consent_at timestamptz,published boolean not null default false,demo boolean not null default false);
+alter table stories enable row level security;
+create policy story_public on stories for select using(published and (consent_at is not null or demo));
+create table places(country text not null,city text not null,postal text not null,lat double precision not null,lon double precision not null,primary key(country,postal));
+alter table places enable row level security;
+create policy places_public on places for select using(true);
+grant select on stories,places to adoption_api;
+create or replace function manages(p uuid) returns boolean language sql stable security definer set search_path=adoption,pg_temp as $$select exists(select from pets where id=p and ((org is null and owner=actor()) or member(org)))$$;
+reset search_path;
