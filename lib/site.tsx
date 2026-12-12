@@ -38,7 +38,11 @@ function Login({
   return (
     <main className="wrap inside">
       <div className="login panel">
-        <PawPrint color="#d72233" />
+        <img
+          className="loginLogo"
+          src="/media/logo.png"
+          alt="AdoptDontShop.com"
+        />
         <h1>{register ? "Create an account" : "Welcome back"}</h1>
         {auth && (
           <form
@@ -111,7 +115,7 @@ function Footer({ message, demo }: { message: any; demo: boolean }) {
     <footer>
       <div className="wrap footGrid">
         <div>
-          <Brand />
+          <Brand dark />
           <p>
             Connecting loving people with adoptable pets. Because every pet
             deserves a home. <Heart size={13} fill="#e43a43" />
@@ -180,7 +184,7 @@ function Footer({ message, demo }: { message: any; demo: boolean }) {
           ))}
       </div>
       <div className="wrap footEnd">
-        <span>© Adopt Don’t Shop {demo ? " · Demo pets and stories" : ""}</span>
+        <span>© AdoptDontShop.com {demo ? " · Demo pets and stories" : ""}</span>
         <Link href="/privacy">Privacy</Link>
         <Link href="/terms">Terms of use</Link>
         <Link href="/accessibility">Accessibility</Link>

@@ -28,35 +28,27 @@ import { postal, shop } from "./client";
 
 export function Mark() {
   return (
-    <svg viewBox="0 0 52 52" aria-hidden="true">
-      <path
-        fill="#df202c"
-        d="M26 49C18 42 2 33 2 19 2 4 19 0 26 10 35-1 51 5 51 18c0 14-16 26-25 31Z"
-      />
-      <g fill="#fff">
-        <ellipse
-          cx="15"
-          cy="21"
-          rx="3.5"
-          ry="5"
-          transform="rotate(-24 15 21)"
-        />
-        <ellipse cx="22" cy="16" rx="3.4" ry="5" />
-        <ellipse cx="31" cy="16" rx="3.4" ry="5" />
-        <ellipse cx="38" cy="21" rx="3.3" ry="5" transform="rotate(24 38 21)" />
-        <path d="M17 30c2-4 5-9 9-9s8 5 10 9c2 6-4 8-9 5-6 3-12 1-10-5Z" />
-      </g>
-    </svg>
+    <img
+      className="brandMark"
+      src="/media/logo-mark.png"
+      alt=""
+      aria-hidden="true"
+    />
   );
 }
 
-export function Brand() {
+export function Brand({ dark = false }: { dark?: boolean }) {
   return (
-    <Link className="brand" href="/" aria-label="Adopt Don’t Shop home">
-      <Mark />
-      <span>
-        ADOPT<strong>DON’T SHOP</strong>
-      </span>
+    <Link
+      className="brand"
+      href="/"
+      aria-label="AdoptDontShop.com home"
+    >
+      <img
+        className="brandLogo"
+        src={dark ? "/media/logo-dark.png" : "/media/logo.png"}
+        alt="AdoptDontShop.com"
+      />
     </Link>
   );
 }
