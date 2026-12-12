@@ -264,7 +264,7 @@ header {
 }
 .featuredUrgent {
   display: grid;
-  grid-template-columns: minmax(220px, 285px) minmax(0, 1.15fr) minmax(270px, 340px);
+  grid-template-columns: minmax(220px, 280px) minmax(0, 1fr) minmax(350px, 400px);
   gap: 22px;
   align-items: stretch;
   background: linear-gradient(135deg, #ffffff 0%, #fffaf7 65%, #fdf4f1 100%);
@@ -362,6 +362,7 @@ header {
   flex-direction: column;
   justify-content: space-between;
   gap: 12px;
+  min-width: 0;
   padding-left: 18px;
   border-left: 1px solid #f0e3dc;
 }
@@ -412,21 +413,23 @@ header {
   color: #2f6027;
 }
 .featuredActions {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 0.85fr) minmax(0, 0.85fr);
   align-items: center;
-  gap: 8px;
+  gap: 7px;
+  width: 100%;
 }
 .featuredActions .orange {
-  flex: 1.35;
   border-radius: 10px;
-  padding: 10px 12px;
-  font-size: 13.5px;
+  padding: 9px 10px;
+  font-size: 13px;
+  gap: 5px;
   white-space: nowrap;
 }
 .featuredActions .outlineBtn {
-  flex: 0.85;
-  padding: 9px 10px;
+  padding: 8px 8px;
   font-size: 13px;
+  gap: 5px;
 }
 .outlineBtn {
   display: inline-flex;
@@ -1144,8 +1147,8 @@ footer {
 }
 .footGrid {
   display: grid;
-  grid-template-columns: 1.4fr 0.8fr 1fr 1.5fr;
-  gap: 6%;
+  grid-template-columns: 1.35fr 0.85fr 0.95fr 0.85fr 1.45fr;
+  gap: 4%;
 }
 footer .brand {
   font-size: 19px;
@@ -1863,10 +1866,10 @@ label {
     padding: 12px;
   }
   .featuredActions {
-    flex-wrap: wrap;
+    grid-template-columns: 1fr 1fr;
   }
   .featuredActions .orange {
-    flex: 1 1 100%;
+    grid-column: 1 / -1;
   }
   .petGrid,
   .resultGrid {

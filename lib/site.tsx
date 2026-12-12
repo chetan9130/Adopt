@@ -132,6 +132,13 @@ function Footer({ message, demo }: { message: any; demo: boolean }) {
           <Link href="/dashboard">My dashboard</Link>
         </div>
         <div>
+          <b>About us</b>
+          <Link href="/stories">Happy tails</Link>
+          <Link href="/shelters">Partner rescues</Link>
+          <Link href="/privacy">Privacy</Link>
+          <Link href="/terms">Terms of use</Link>
+        </div>
+        <div>
           <b>
             Stay in the loop <Heart size={13} fill="#e43a43" />
           </b>

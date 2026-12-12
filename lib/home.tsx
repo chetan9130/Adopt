@@ -643,20 +643,26 @@ export function Home({
           </div>
         </section>
 
-        {shop && (
-          <section className="shopBanner">
-            <ShoppingBag />
+        <section className="shopBanner">
+          <ShoppingBag />
+          <div>
             <h2>Shop to Support</h2>
-            <p>Discover gifts for people who love pets.</p>
-            <img
-              src="/media/shop.webp"
-              alt="Illustration of paw-print and heart-themed gifts"
-            />
+            <p>Discover gifts for people who love pets and help more rescues find homes.</p>
+          </div>
+          <img
+            src="/media/shop.webp"
+            alt="Illustration of paw-print and heart-themed gifts"
+          />
+          {shop ? (
             <a className="red" href={shop}>
-              Shop now <ArrowRight />
+              Shop now <ArrowRight size={16} />
             </a>
-          </section>
-        )}
+          ) : (
+            <Link className="red" href="/shop">
+              Shop now <ArrowRight size={16} />
+            </Link>
+          )}
+        </section>
 
         <section>
           <div className="sectionHead">
