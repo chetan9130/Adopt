@@ -12,7 +12,8 @@ test("homepage renders pet imagery and search at three viewport sizes", async ({
     await expect(
       page.getByRole("heading", { name: "Every Pet Deserves a Home" }),
     ).toBeVisible();
-    await expect(page.locator(".petGrid .petCard")).toHaveCount(5);
+    await expect(page.locator(".featuredUrgent")).toBeVisible();
+    await expect(page.locator(".petGrid .petCard")).toHaveCount(4);
     await expect(
       page.getByRole("heading", { name: "Happy Tails" }),
     ).toBeVisible();
@@ -32,8 +33,7 @@ test("homepage renders pet imagery and search at three viewport sizes", async ({
       fullPage: true,
     });
   }
-  await page.locator("[name=species]").selectOption("Cat");
-  await page.getByRole("button", { name: "Find a Pet" }).click();
+  await page.getByRole("link", { name: "Find a Cat" }).click();
   await expect(page.locator(".resultGrid .petCard")).toHaveCount(2);
   await page.getByLabel("City or ZIP code").fill("Chicago");
   await page.getByRole("button", { name: "Find pets" }).click();

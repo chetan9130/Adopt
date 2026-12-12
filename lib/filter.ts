@@ -4,6 +4,12 @@ export const age = (months: number) =>
     : Math.floor(months / 12) + (months < 24 ? " year" : " years");
 export const urgent = (p: any) =>
   p.status === "available" && Date.parse(p.deadline) > Date.now();
+export const daysLeft = (p: any): number | null => {
+  if (!urgent(p)) return null;
+  const diff = Date.parse(p.deadline) - Date.now();
+  if (diff <= 0) return null;
+  return Math.max(1, Math.ceil(diff / 86400000));
+};
 export type Filters = Record<string, string>;
 export function matches(p: any, f: Filters, places: any[]) {
   if (p.status !== "available") return false;

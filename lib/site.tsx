@@ -255,8 +255,26 @@ export default function Site({ initial }: { initial?: any }) {
         ? "Pet removed from favorites."
         : "Pet saved to favorites.",
     );
+  const sharePet = async (p: any) => {
+    const url =
+      typeof window !== "undefined"
+        ? `${window.location.origin}/pets/${p.id}`
+        : `/pets/${p.id}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      message(`Link for ${p.name} copied.`);
+    } catch {
+      message(url);
+    }
+  };
   const card = (p: any) => (
-    <Card key={p.id} p={p} fav={data.favorites.includes(p.id)} onFav={fav} />
+    <Card
+      key={p.id}
+      p={p}
+      fav={data.favorites.includes(p.id)}
+      onFav={fav}
+      onShare={sharePet}
+    />
   );
   const complete = () => {
     reload((n) => n + 1);
@@ -282,7 +300,8 @@ export default function Site({ initial }: { initial?: any }) {
         Loading adoptable pets…
       </main>
     );
-  else if (path === "/") content = <Home data={data} card={card} />;
+  else if (path === "/")
+    content = <Home data={data} onFav={fav} onShare={sharePet} />;
   else if (path === "/pets")
     content = <Browse data={data} card={card} action={action} />;
   else if (path.startsWith("/pets/")) {

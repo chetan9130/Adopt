@@ -10,9 +10,20 @@ import {
   Flag,
   Search,
   SlidersHorizontal,
+  Clock,
+  Calendar,
+  PawPrint,
+  ArrowUpDown,
+  Dog,
+  Cat,
+  Sparkles,
+  ChevronLeft,
+  ChevronRight,
+  ChevronDown,
 } from "lucide-react";
 import { formData, postal } from "./client";
-import { age, matches } from "./filter";
+import { age, matches, urgent, daysLeft } from "./filter";
+
 export function Select({
   name,
   label,
@@ -38,6 +49,7 @@ export function Select({
     </label>
   );
 }
+
 export function FilterFields({
   f,
   breeds,
@@ -47,7 +59,6 @@ export function FilterFields({
 }) {
   return (
     <>
-      {" "}
       <label>
         City or {postal}
         <input name="location" defaultValue={f.location} />
@@ -69,6 +80,13 @@ export function FilterFields({
     </>
   );
 }
+
+const speciesMeta = [
+  { key: "Dog", label: "Dogs", Icon: Dog },
+  { key: "Cat", label: "Cats", Icon: Cat },
+  { key: "Other", label: "Other Pets", Icon: Sparkles },
+] as const;
+
 export function Browse({
   data,
   card,
@@ -80,15 +98,94 @@ export function Browse({
 }) {
   const params = useSearchParams(),
     router = useRouter();
-  const f = Object.fromEntries(params.entries()),
-    pets = data.pets.filter((p: any) =>
-      matches(p, f, [...data.places, ...data.pets]),
-    ),
-    [alerts, setAlerts] = useState(false);
+  const f = Object.fromEntries(params.entries());
+  const allPlaces = [...data.places, ...data.pets];
+
+  const [alerts, setAlerts] = useState(false);
+  const [quickFilter, setQuickFilter] = useState<"" | "soon" | "foster">("");
+  const [sortBy, setSortBy] = useState<"deadline" | "age" | "name">("deadline");
+  const [visibleCount, setVisibleCount] = useState(9);
+
+  // Base matches without species so species tabs show accurate counts
+  const fNoSpecies = { ...f };
+  delete fNoSpecies.species;
+  const applyQuick = (list: any[]) =>
+    list.filter((p: any) => {
+      if (quickFilter === "soon") {
+        const d = daysLeft(p);
+        return d !== null && d <= 7;
+      }
+      if (quickFilter === "foster") {
+        return Boolean(p.needs || !p.org);
+      }
+      return true;
+    });
+
+  const baseNoUrgent = { ...fNoSpecies };
+  delete baseNoUrgent.urgent;
+  const allMatchingBase = data.pets.filter((p: any) =>
+    matches(p, baseNoUrgent, allPlaces),
+  );
+  const urgentCount = allMatchingBase.filter(urgent).length;
+  const soonCount = allMatchingBase.filter((p: any) => {
+    const d = daysLeft(p);
+    return d !== null && d <= 7;
+  }).length;
+  const fosterCount = allMatchingBase.filter(
+    (p: any) => p.needs || !p.org,
+  ).length;
+
+  const speciesBase = applyQuick(
+    data.pets.filter((p: any) => matches(p, fNoSpecies, allPlaces)),
+  );
+
+  const filtered = applyQuick(
+    data.pets.filter((p: any) => matches(p, f, allPlaces)),
+  );
+
+  const sorted = [...filtered].sort((a: any, b: any) => {
+    if (sortBy === "deadline") {
+      const da = daysLeft(a) ?? 99999;
+      const db = daysLeft(b) ?? 99999;
+      if (da !== db) return da - db;
+      return a.name.localeCompare(b.name);
+    }
+    if (sortBy === "age") return (a.months || 0) - (b.months || 0);
+    return a.name.localeCompare(b.name);
+  });
+
+  const shown = sorted.slice(0, visibleCount);
+  const hasMore = sorted.length > visibleCount;
+
+  const pushFilter = (patch: Record<string, string | null>) => {
+    const q = new URLSearchParams(params.toString());
+    Object.entries(patch).forEach(([k, v]) => {
+      if (!v) q.delete(k);
+      else q.set(k, v);
+    });
+    const qs = q.toString();
+    router.push(qs ? "/pets?" + qs : "/pets");
+  };
+
+  // Group displayed pets by species for the sectioned layout
+  const groups = speciesMeta
+    .map((m) => ({
+      ...m,
+      pets: shown.filter(
+        (p: any) => p.species?.toLowerCase() === m.key.toLowerCase(),
+      ),
+      totalInTab: speciesBase.filter(
+        (p: any) => p.species?.toLowerCase() === m.key.toLowerCase(),
+      ).length,
+    }));
+
+  const visibleGroups = groups.filter((g) => g.pets.length > 0);
+  const totalPages = Math.max(1, Math.ceil(sorted.length / 9));
+
   return (
     <main className="wrap inside">
       <span className="crumb">
-        <Link href="/">Home</Link> / Find a pet
+        <Link href="/">Home</Link> / {f.urgent ? "Urgent Pets" : "Find a pet"}
       </span>
       <h1>{f.urgent ? "Urgent adoptions" : "Find your next companion"}</h1>
       <div className="browse">
@@ -114,38 +211,192 @@ export function Browse({
           </button>
           <Link href="/pets">Clear filters</Link>
         </form>
-        <section>
-          <div className="resultHead">
-            <h2>
-              {pets.length} adoptable {pets.length === 1 ? "pet" : "pets"}
-            </h2>
-            <button
-              onClick={() =>
-                action(
-                  { action: "saveSearch", filters: f, enabled: alerts },
-                  "Search saved.",
-                )
-              }
-            >
-              Save search
-            </button>
+
+        <section className="browseMain">
+          <div className="browseToolbar">
+            <div className="quickPills">
+              <button
+                type="button"
+                className={
+                  "filterPill " + (f.urgent === "yes" && !quickFilter ? "activeUrgent" : "")
+                }
+                onClick={() => {
+                  setQuickFilter("");
+                  pushFilter({ urgent: f.urgent === "yes" ? null : "yes" });
+                }}
+              >
+                <Clock size={15} />
+                All Urgent ({urgentCount})
+              </button>
+              <button
+                type="button"
+                className={
+                  "filterPill " + (quickFilter === "soon" ? "active" : "")
+                }
+                onClick={() =>
+                  setQuickFilter(quickFilter === "soon" ? "" : "soon")
+                }
+              >
+                <Calendar size={15} />7 Days or Less ({soonCount})
+              </button>
+              <button
+                type="button"
+                className={
+                  "filterPill " + (quickFilter === "foster" ? "active" : "")
+                }
+                onClick={() =>
+                  setQuickFilter(quickFilter === "foster" ? "" : "foster")
+                }
+              >
+                <PawPrint size={15} />
+                Needs Foster ({fosterCount})
+              </button>
+            </div>
+
+            <div className="toolbarDivider" aria-hidden="true" />
+
+            <label className="sortControl">
+              <ArrowUpDown size={15} />
+              <select
+                aria-label="Sort pets"
+                value={sortBy}
+                onChange={(e) =>
+                  setSortBy(e.target.value as "deadline" | "age" | "name")
+                }
+              >
+                <option value="deadline">Sort by Soonest Deadline</option>
+                <option value="age">Sort by Youngest</option>
+                <option value="name">Sort by Name (A–Z)</option>
+              </select>
+            </label>
           </div>
-          <label className="check">
-            <input
-              type="checkbox"
-              checked={alerts}
-              onChange={(e) => setAlerts(e.target.checked)}
-            />{" "}
-            Email me when new pets match this search
-          </label>
-          {pets.length ? (
-            <div className="resultGrid">{pets.map(card)}</div>
+
+          <div className="speciesTabs" role="tablist" aria-label="Filter by species">
+            {groups.map(({ key, label, Icon, totalInTab }) => {
+              const active = f.species?.toLowerCase() === key.toLowerCase();
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  className={"speciesTab " + (active ? "active" : "")}
+                  onClick={() =>
+                    pushFilter({ species: active ? null : key })
+                  }
+                >
+                  <Icon size={17} />
+                  {label} ({totalInTab})
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="resultHead browseMetaBar">
+            <p className="resultCount">
+              Showing <strong>{sorted.length}</strong> adoptable{" "}
+              {sorted.length === 1 ? "pet" : "pets"}
+            </p>
+            <div className="saveSearchRow">
+              <label className="check">
+                <input
+                  type="checkbox"
+                  checked={alerts}
+                  onChange={(e) => setAlerts(e.target.checked)}
+                />{" "}
+                Email alerts
+              </label>
+              <button
+                type="button"
+                className="saveSearchBtn"
+                onClick={() =>
+                  action(
+                    { action: "saveSearch", filters: f, enabled: alerts },
+                    "Search saved.",
+                  )
+                }
+              >
+                Save search
+              </button>
+            </div>
+          </div>
+
+          {visibleGroups.length ? (
+            <div className="speciesGroups">
+              {visibleGroups.map(({ key, label, Icon, pets }) => (
+                <div key={key} className="speciesGroup">
+                  <div className="speciesGroupHead">
+                    <Icon size={19} />
+                    <h2>
+                      {label} ({pets.length})
+                    </h2>
+                    <span className="groupRule" aria-hidden="true" />
+                  </div>
+                  <div className="resultGrid">{pets.map(card)}</div>
+                </div>
+              ))}
+            </div>
           ) : (
             <div className="empty">
               <Search />
               <h3>No pets match these filters</h3>
               <p>Try a nearby city or choose a different breed.</p>
-              <Link href="/pets">See all pets</Link>
+              <Link
+                href="/pets"
+                onClick={() => setQuickFilter("")}
+              >
+                See all pets
+              </Link>
+            </div>
+          )}
+
+          {sorted.length > 0 && (
+            <div className="browsePager">
+              <div className="pageNumbers" aria-label="Pagination">
+                <button
+                  type="button"
+                  className="pageBtn"
+                  disabled={visibleCount <= 9}
+                  aria-label="Previous page"
+                  onClick={() => setVisibleCount((c) => Math.max(9, c - 9))}
+                >
+                  <ChevronLeft size={15} />
+                </button>
+                {Array.from({ length: totalPages }, (_, i) => i + 1).map(
+                  (n) => (
+                    <button
+                      key={n}
+                      type="button"
+                      className={
+                        "pageBtn " +
+                        (Math.ceil(visibleCount / 9) === n ? "active" : "")
+                      }
+                      onClick={() => setVisibleCount(n * 9)}
+                    >
+                      {n}
+                    </button>
+                  ),
+                )}
+                <button
+                  type="button"
+                  className="pageBtn"
+                  disabled={!hasMore}
+                  aria-label="Next page"
+                  onClick={() => setVisibleCount((c) => c + 9)}
+                >
+                  <ChevronRight size={15} />
+                </button>
+              </div>
+
+              {hasMore && (
+                <button
+                  type="button"
+                  className="loadMoreBtn"
+                  onClick={() => setVisibleCount((c) => c + 9)}
+                >
+                  Load More Pets <ChevronDown size={15} />
+                </button>
+              )}
             </div>
           )}
         </section>
@@ -153,6 +404,7 @@ export function Browse({
     </main>
   );
 }
+
 export function Profile({
   p,
   fav,
@@ -166,8 +418,36 @@ export function Profile({
   action: any;
   message: any;
 }) {
-  const [photo, setPhoto] = useState(0),
-    [mode, setMode] = useState("");
+  const params = useSearchParams();
+  const [photo, setPhoto] = useState(0);
+  const [mode, setMode] = useState(
+    params.get("intent") === "foster" ? "foster" : "",
+  );
+  const days = daysLeft(p);
+
+  const shareStory = async () => {
+    const shareText = `Meet ${p.name}, a ${age(p.months)} old ${p.breed} in ${p.city} looking for a loving home!`;
+    const shareUrl = typeof window !== "undefined" ? location.href : "";
+    if (typeof navigator !== "undefined" && navigator.share) {
+      try {
+        await navigator.share({
+          title: `Meet ${p.name}`,
+          text: shareText,
+          url: shareUrl,
+        });
+        return;
+      } catch {
+        // Fall back to clipboard copy if share sheet is dismissed or unavailable
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      message(`${p.name}'s story link copied to share.`);
+    } catch {
+      message(shareUrl);
+    }
+  };
+
   return (
     <main className="wrap inside">
       <Link className="crumb" href="/pets">
@@ -199,7 +479,7 @@ export function Profile({
             {age(p.months)} · {p.sex} · {p.size}
           </p>
           <p>{p.story}</p>
-          <h3>Health & compatibility</h3>
+          <h3>Health &amp; compatibility</h3>
           <p>
             {p.health || "Ask the caregiver for health information."}{" "}
             {p.needs ? "Has special care needs." : ""}{" "}
@@ -207,59 +487,151 @@ export function Profile({
           </p>
           <h3>Caregiver</h3>
           <p>{p.caregiver || "Private owner"}</p>
-          <div className="actions">
-            {p.status === "available" && (
-              <button className="red" onClick={() => setMode("apply")}>
-                Apply to adopt
-              </button>
+
+          <div className="profileActionCard">
+            {days !== null && (
+              <div className="profileUrgency">
+                <strong className="profileDaysLeft">
+                  <Clock size={15} /> {days} {days === 1 ? "day" : "days"}{" "}
+                  remaining
+                </strong>
+                <p>
+                  Help {p.name} find a loving home before their
+                  shelter-confirmed deadline.
+                </p>
+              </div>
             )}
-            <button onClick={() => onFav(p)}>
-              <Heart size={16} fill={fav ? "currentColor" : "none"} />
-              {fav ? "Saved" : "Favorite"}
-            </button>
-            <button
-              onClick={async () => {
-                try {
-                  await navigator.clipboard.writeText(location.href);
-                  message("Profile link copied.");
-                } catch {
-                  message(location.href);
-                }
-              }}
-            >
-              <Share2 size={15} />
-              Share
-            </button>
-            <button onClick={() => setMode("report")}>
-              <Flag size={15} />
-              Report
-            </button>
+
+            <div className="profileCtaStack">
+              {p.status === "available" && (
+                <button
+                  type="button"
+                  className="red profileBtnPrimary"
+                  onClick={() => setMode(mode === "apply" ? "" : "apply")}
+                >
+                  Adopt Me
+                </button>
+              )}
+              {p.status === "available" && (
+                <button
+                  type="button"
+                  className="profileBtnOutline"
+                  onClick={() => setMode(mode === "foster" ? "" : "foster")}
+                >
+                  Foster Me
+                </button>
+              )}
+              <button
+                type="button"
+                className="profileBtnOutline"
+                onClick={() => setMode(mode === "donate" ? "" : "donate")}
+              >
+                Donate to My Rescue
+              </button>
+              <button
+                type="button"
+                className="profileBtnOutline"
+                onClick={shareStory}
+              >
+                Share My Story
+              </button>
+            </div>
+
+            <div className="profileUtilityRow">
+              <button type="button" onClick={() => onFav(p)}>
+                <Heart size={16} fill={fav ? "currentColor" : "none"} />
+                {fav ? "Saved" : "Favorite"}
+              </button>
+              <button
+                type="button"
+                onClick={() => setMode(mode === "report" ? "" : "report")}
+              >
+                <Flag size={15} />
+                Report
+              </button>
+            </div>
           </div>
-          {mode && (
+
+          {mode === "donate" && (
+            <div className="panel donatePanel">
+              <h3>Support {p.caregiver || "this caregiver"}</h3>
+              <p>
+                Every contribution helps cover food, veterinary care, and
+                shelter support for {p.name} and other rescue pets.
+              </p>
+              <div className="donateAmounts">
+                {["$15", "$25", "$50", "$100"].map((amt) => (
+                  <button
+                    key={amt}
+                    type="button"
+                    className="outlineBtn"
+                    onClick={() => {
+                      message(
+                        `Thank you for pledging ${amt} to support ${p.caregiver || p.name}!`,
+                      );
+                      setMode("");
+                    }}
+                  >
+                    {amt}
+                  </button>
+                ))}
+              </div>
+              <div className="actions">
+                <Link href="/shelters" className="orange">
+                  View rescue details
+                </Link>
+                <button type="button" onClick={() => setMode("")}>
+                  Close
+                </button>
+              </div>
+            </div>
+          )}
+
+          {(mode === "apply" || mode === "foster" || mode === "report") && (
             <form
               className="panel formGrid"
               onSubmit={async (e) => {
                 e.preventDefault();
+                const vals = formData(e.currentTarget);
+                const isFoster = mode === "foster";
+                const payload =
+                  mode === "report"
+                    ? { action: "report", pet: p.id, reason: vals.reason }
+                    : {
+                        action: "apply",
+                        pet: p.id,
+                        message: isFoster
+                          ? `[Foster Application] ${vals.message}`
+                          : vals.message,
+                      };
                 const ok = await action(
-                  { action: mode, pet: p.id, ...formData(e.currentTarget) },
-                  mode === "apply"
-                    ? "Application submitted."
-                    : "Report received.",
+                  payload,
+                  mode === "report"
+                    ? "Report received."
+                    : isFoster
+                      ? "Foster application submitted."
+                      : "Application submitted.",
                 );
                 if (ok) setMode("");
               }}
             >
               <label>
                 {mode === "apply"
-                  ? "Tell the caregiver about your home"
-                  : "Why are you reporting this listing?"}
+                  ? `Tell the caregiver about your home for ${p.name}`
+                  : mode === "foster"
+                    ? `Tell the caregiver about your foster availability for ${p.name}`
+                    : "Why are you reporting this listing?"}
                 <textarea
                   required
-                  name={mode === "apply" ? "message" : "reason"}
+                  name={mode === "report" ? "reason" : "message"}
                 />
               </label>
               <button className="red">
-                Submit {mode === "apply" ? "application" : "report"}
+                {mode === "apply"
+                  ? "Submit adoption application"
+                  : mode === "foster"
+                    ? "Submit foster application"
+                    : "Submit report"}
               </button>
               <button type="button" onClick={() => setMode("")}>
                 Cancel

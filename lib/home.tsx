@@ -11,15 +11,21 @@ import {
   Search,
   ShieldCheck,
   Tag,
-  Zap,
   MessageCircle,
   ChevronRight,
   Check,
   ShoppingBag,
-  LayoutDashboard,
+  Clock,
+  Calendar,
+  Building2,
+  Share2,
+  Dog,
+  Cat,
+  CheckCircle2,
 } from "lucide-react";
-import { age, urgent } from "./filter";
-import { postal, shop, formData } from "./client";
+import { age, urgent, daysLeft } from "./filter";
+import { postal, shop } from "./client";
+
 export function Mark() {
   return (
     <svg viewBox="0 0 52 52" aria-hidden="true">
@@ -43,6 +49,7 @@ export function Mark() {
     </svg>
   );
 }
+
 export function Brand() {
   return (
     <Link className="brand" href="/" aria-label="Adopt Don’t Shop home">
@@ -53,6 +60,7 @@ export function Brand() {
     </Link>
   );
 }
+
 export function SearchBar({ pets }: { pets: any[] }) {
   const [species, setSpecies] = useState("");
   return (
@@ -105,51 +113,178 @@ export function SearchBar({ pets }: { pets: any[] }) {
     </form>
   );
 }
+
 export function Card({
   p,
   fav,
   onFav,
+  onShare,
+  variant = "detailed",
 }: {
   p: any;
   fav: boolean;
   onFav: (p: any) => void;
+  onShare?: (p: any) => void;
+  variant?: "compact" | "detailed";
 }) {
+  const days = daysLeft(p);
+  const isFoster = !days && (p.needs || !p.org);
+
+  if (variant === "compact") {
+    return (
+      <article className="petCard petCardCompact">
+        <div className="compactPhotoCol">
+          <Link
+            href={"/pets/" + p.id}
+            aria-label={"Meet " + p.name}
+            className="petPhoto compactPhoto"
+          >
+            <img src={p.photos[0]} alt={p.name + ", " + p.breed} />
+          </Link>
+          {days !== null && (
+            <span className="daysChip">
+              <Clock size={12} />
+              {days} {days === 1 ? "Day" : "Days"} Left
+            </span>
+          )}
+        </div>
+        <div className="compactInfo">
+          {days !== null ? (
+            <span className="badgePill badgeUrgent">
+              <Clock size={11} /> Urgent
+            </span>
+          ) : isFoster ? (
+            <span className="badgePill badgeFoster">
+              <PawPrint size={11} /> Needs Foster
+            </span>
+          ) : (
+            <span className="badgePill badgeSafe">
+              <CheckCircle2 size={11} /> Safe Today
+            </span>
+          )}
+          <div className="petTitleRow">
+            <Link href={"/pets/" + p.id} className="petNameLink">
+              <h3>{p.name}</h3>
+            </Link>
+            <button
+              type="button"
+              className={"inlineHeart " + (fav ? "liked" : "")}
+              aria-label={(fav ? "Unsave " : "Save ") + p.name}
+              aria-pressed={fav}
+              onClick={() => onFav(p)}
+            >
+              <Heart size={16} fill={fav ? "currentColor" : "none"} />
+            </button>
+          </div>
+          <p className="petBreed">{p.breed}</p>
+          <div className="petMetaList">
+            <span>
+              <Calendar size={12} /> {age(p.months)} old
+            </span>
+            <span>
+              <MapPin size={12} /> {p.city}
+            </span>
+          </div>
+          <Link
+            href={"/pets/" + p.id}
+            className="cardChevron"
+            aria-hidden="true"
+            tabIndex={-1}
+          >
+            <ChevronRight size={15} />
+          </Link>
+        </div>
+      </article>
+    );
+  }
+
   return (
-    <article className="petCard">
-      <Link href={"/pets/" + p.id} aria-label={"Meet " + p.name}>
-        <div className="petPhoto">
+    <article className="petCard petCardDetailed">
+      <div className="detailedTop">
+        <Link
+          href={"/pets/" + p.id}
+          aria-label={"Meet " + p.name}
+          className="petPhoto detailedPhoto"
+        >
           <img src={p.photos[0]} alt={p.name + ", " + p.breed} />
-          <span className={"status " + (urgent(p) ? "urgent" : "")}>
-            <i />
-            {urgent(p)
-              ? "Urgent"
-              : p.status === "available"
-                ? "Available"
-                : p.status}
-          </span>
+        </Link>
+        <div className="detailedInfo">
+          <div className="petTitleRow">
+            <Link href={"/pets/" + p.id} className="petNameLink">
+              <h3>{p.name}</h3>
+            </Link>
+            <button
+              type="button"
+              className={"inlineHeart " + (fav ? "liked" : "")}
+              aria-label={(fav ? "Unsave " : "Save ") + p.name}
+              aria-pressed={fav}
+              onClick={() => onFav(p)}
+            >
+              <Heart size={17} fill={fav ? "currentColor" : "none"} />
+            </button>
+          </div>
+          <p className="petBreed">{p.breed}</p>
+          <div className="petMetaList">
+            <span>
+              <Calendar size={13} /> {age(p.months)} old
+            </span>
+            <span>
+              <MapPin size={13} /> {p.city}
+            </span>
+            <span>
+              <Building2 size={13} /> {p.caregiver || "Private owner"}
+            </span>
+          </div>
         </div>
-        <div className="petInfo">
-          <h3>{p.name}</h3>
+      </div>
+
+      {days !== null ? (
+        <div className="detailedStrip stripUrgent">
+          <strong>
+            <Clock size={14} /> {days} {days === 1 ? "Day" : "Days"} Left
+          </strong>
           <span>
-            <MapPin />
-            {p.city}
+            {days <= 5 ? "At risk after countdown" : "Until euthanasia review"}
           </span>
-          <small>
-            {p.breed} · {age(p.months)}
-          </small>
         </div>
-      </Link>
-      <button
-        className={"heart " + (fav ? "liked" : "")}
-        aria-label={(fav ? "Unsave " : "Save ") + p.name}
-        aria-pressed={fav}
-        onClick={() => onFav(p)}
-      >
-        <Heart size={18} fill={fav ? "currentColor" : "none"} />
-      </button>
+      ) : isFoster ? (
+        <div className="detailedStrip stripFoster">
+          <strong>
+            <PawPrint size={14} /> Needs Foster
+          </strong>
+          <span>Temporary home needed</span>
+        </div>
+      ) : (
+        <div className="detailedStrip stripSafe">
+          <strong>
+            <CheckCircle2 size={14} /> Safe Today
+          </strong>
+          <span>Ready for adoption</span>
+        </div>
+      )}
+
+      <div className="detailedActions">
+        <Link href={"/pets/" + p.id} className="orange actionMain">
+          <PawPrint size={14} /> Adopt
+        </Link>
+        <Link
+          href={"/pets/" + p.id + "?intent=foster"}
+          className="outlineBtn"
+        >
+          <House size={14} /> Foster
+        </Link>
+        <button
+          type="button"
+          className="outlineBtn"
+          onClick={() => onShare?.(p)}
+        >
+          <Share2 size={14} /> Share
+        </button>
+      </div>
     </article>
   );
 }
+
 const benefits = [
   [
     ShieldCheck,
@@ -160,6 +295,7 @@ const benefits = [
   [Tag, "Free to list", "List a pet for adoption with zero listing fees."],
   [MapPin, "Local search", "Find a new friend close to home."],
 ] as const;
+
 export function Stories({ stories }: { stories: any[] }) {
   return (
     <div className="storyGrid">
@@ -177,6 +313,7 @@ export function Stories({ stories }: { stories: any[] }) {
     </div>
   );
 }
+
 export function Countdown({ date }: { date: string }) {
   const [now, set] = useState(Date.now());
   useEffect(() => {
@@ -201,54 +338,231 @@ export function Countdown({ date }: { date: string }) {
     </div>
   );
 }
+
 export function Home({
   data,
-  card,
+  onFav,
+  onShare,
 }: {
   data: any;
-  card: (p: any) => React.ReactNode;
+  onFav: (p: any) => void;
+  onShare: (p: any) => void;
 }) {
   const [, tick] = useState(0);
   useEffect(() => {
     const t = setInterval(() => tick((v) => v + 1), 30000);
     return () => clearInterval(t);
   }, []);
+
   const pets = data.pets.filter((p: any) => p.status === "available");
-  const urgentPet = pets
+  const urgentPets = pets
     .filter(urgent)
     .sort(
       (a: any, b: any) => Date.parse(a.deadline) - Date.parse(b.deadline),
-    )[0];
+    );
+  const featured = urgentPets[0] || pets[0];
+  const featuredDays = featured ? daysLeft(featured) : null;
+  const featuredFav = featured ? data.favorites.includes(featured.id) : false;
+
+  // Show 4 other pets in the "More Pets Waiting for a Home" row, prioritizing a mix with urgent
+  const remaining = featured
+    ? pets.filter((p: any) => p.id !== featured.id)
+    : pets;
+  const morePets = [
+    ...remaining.filter(urgent),
+    ...remaining.filter((p: any) => !urgent(p)),
+  ].slice(0, 4);
+
   return (
     <>
       <section className="hero">
         <div className="wrap heroInner">
           <div className="heroCopy">
             <h1>
-              Every Pet
-              <br />
-              Deserves a <em>Home</em>
+              Every Pet Deserves
+              <br />a Home
               <Heart className="drawHeart" />
             </h1>
-            <p>
-              Find adoptable dogs, cats, and other pets near you
-              <br className="desktop" /> from trusted shelters and rescues.
+            <p className="heroSubtitle">
+              Help shelter pets get adopted before it&apos;s too late.
             </p>
-          </div>
-          <SearchBar pets={pets} />
-          <div className="listCall">
-            <House />
-            <span>
-              <b>A shelter or pet owner?</b>
-              <small>Help a pet find their forever home.</small>
-            </span>
-            <Link href="/list" className="orange">
-              List a Pet <ArrowRight size={15} />
-            </Link>
+            <svg
+              className="heroUnderline"
+              viewBox="0 0 180 12"
+              fill="none"
+              aria-hidden="true"
+            >
+              <path
+                d="M3 8.5C42 2.5 118 2 177 6"
+                stroke="currentColor"
+                strokeWidth="3.2"
+                strokeLinecap="round"
+              />
+            </svg>
+            <div className="heroCtas">
+              <Link href="/pets?species=Dog" className="heroPill">
+                <Dog size={18} />
+                Find a Dog
+                <ChevronRight size={15} />
+              </Link>
+              <Link href="/pets?species=Cat" className="heroPill">
+                <Cat size={18} />
+                Find a Cat
+                <ChevronRight size={15} />
+              </Link>
+              <Link href="/pets?urgent=yes" className="heroPill heroPillUrgent">
+                <Clock size={17} />
+                View Urgent Pets
+                <ChevronRight size={15} />
+              </Link>
+            </div>
           </div>
         </div>
       </section>
+
       <main className="wrap homeMain">
+        {featured && (
+          <section className="featuredUrgentWrap" aria-label="Featured urgent pet">
+            <article className="featuredUrgent">
+              <Link
+                href={"/pets/" + featured.id}
+                aria-label={"Meet " + featured.name}
+                className="petPhoto featuredPhoto"
+              >
+                <img
+                  src={featured.photos[0]}
+                  alt={featured.name + ", " + featured.breed}
+                />
+                {featuredDays !== null && (
+                  <span className="urgentCorner">
+                    <Clock size={13} /> URGENT: AT RISK
+                  </span>
+                )}
+              </Link>
+
+              <div className="featuredBody">
+                <div className="featuredTitleRow">
+                  <Link href={"/pets/" + featured.id}>
+                    <h2>{featured.name}</h2>
+                  </Link>
+                  <button
+                    type="button"
+                    className={"inlineHeart " + (featuredFav ? "liked" : "")}
+                    aria-label={
+                      (featuredFav ? "Unsave " : "Save ") + featured.name
+                    }
+                    aria-pressed={featuredFav}
+                    onClick={() => onFav(featured)}
+                  >
+                    <Heart
+                      size={21}
+                      fill={featuredFav ? "currentColor" : "none"}
+                    />
+                  </button>
+                </div>
+                <p className="featuredBreed">{featured.breed}</p>
+                <div className="featuredMeta">
+                  <span>
+                    <Calendar size={14} /> {age(featured.months)} old
+                  </span>
+                  <span>
+                    <MapPin size={14} />{" "}
+                    {featured.caregiver
+                      ? `${featured.caregiver}, ${featured.city}`
+                      : featured.city}
+                  </span>
+                </div>
+                <p className="featuredStory">{featured.story}</p>
+              </div>
+
+              <div className="featuredAside">
+                {featuredDays !== null ? (
+                  <div className="featuredTimer">
+                    <div className="featuredTimerHead">
+                      <Clock size={34} />
+                      <div>
+                        <strong>
+                          {featuredDays}{" "}
+                          {featuredDays === 1 ? "Day" : "Days"} Left
+                        </strong>
+                        <span>Until Euthanasia Review</span>
+                      </div>
+                    </div>
+                    <p>
+                      If {featured.name} isn&apos;t adopted or placed in a
+                      foster home within {featuredDays}{" "}
+                      {featuredDays === 1 ? "day" : "days"}, they will be{" "}
+                      <b>at risk of euthanasia.</b>
+                    </p>
+                  </div>
+                ) : (
+                  <div className="featuredTimer featuredTimerSafe">
+                    <div className="featuredTimerHead">
+                      <CheckCircle2 size={32} />
+                      <div>
+                        <strong>Ready to Adopt</strong>
+                        <span>Waiting for a Forever Home</span>
+                      </div>
+                    </div>
+                    <p>
+                      Reach out to{" "}
+                      <b>{featured.caregiver || "their caregiver"}</b> to
+                      schedule a meet-and-greet with {featured.name}.
+                    </p>
+                  </div>
+                )}
+
+                <div className="featuredActions">
+                  <Link href={"/pets/" + featured.id} className="orange">
+                    <PawPrint size={15} />
+                    Adopt Me Now
+                    <ChevronRight size={15} />
+                  </Link>
+                  <Link
+                    href={"/pets/" + featured.id + "?intent=foster"}
+                    className="outlineBtn"
+                  >
+                    <House size={15} />
+                    Foster
+                  </Link>
+                  <button
+                    type="button"
+                    className="outlineBtn"
+                    onClick={() => onShare(featured)}
+                  >
+                    <Share2 size={15} />
+                    Share
+                  </button>
+                </div>
+              </div>
+            </article>
+          </section>
+        )}
+
+        <section className="morePetsSection">
+          <div className="sectionHead sectionHeadClean">
+            <h2>More Pets Waiting for a Home</h2>
+            <Link href="/pets">
+              View All Adoptable Pets <ChevronRight size={16} />
+            </Link>
+          </div>
+          <div className="petGrid">
+            {morePets.map((p: any) => (
+              <Card
+                key={p.id}
+                p={p}
+                fav={data.favorites.includes(p.id)}
+                onFav={onFav}
+                onShare={onShare}
+                variant="compact"
+              />
+            ))}
+          </div>
+          {!morePets.length && (
+            <p>New companions will appear here as they become available.</p>
+          )}
+        </section>
+
         <div className="benefits">
           {benefits.map(([Icon, title, desc]) => (
             <div key={title}>
@@ -260,40 +574,7 @@ export function Home({
             </div>
           ))}
         </div>
-        <section>
-          <div className="sectionHead">
-            <h2>Featured Adoptable Pets</h2>
-            <Link href="/pets">
-              View all pets <ArrowRight />
-            </Link>
-          </div>
-          <div className="petGrid">{pets.slice(0, 5).map(card)}</div>
-          {!pets.length && (
-            <p>New companions will appear here as they become available.</p>
-          )}
-        </section>
-        {urgentPet && (
-          <section className="urgentBanner">
-            <img src={urgentPet.photos[0]} alt={urgentPet.name} />
-            <div>
-              <h2>
-                <Zap fill="#ffb144" /> Urgent Adoptions
-              </h2>
-              <p>These loving pets need homes soon.</p>
-              <small>Meet the companions waiting for a second chance.</small>
-            </div>
-            <div className="urgentAction">
-              {urgentPet.demo ? (
-                <small className="demoUrgent">Demo listing</small>
-              ) : (
-                <Countdown date={urgentPet.deadline} />
-              )}
-              <Link className="red" href="/pets?urgent=yes">
-                View urgent pets <ArrowRight size={16} />
-              </Link>
-            </div>
-          </section>
-        )}
+
         <section>
           <div className="sectionHead">
             <h2>How It Works</h2>
@@ -334,6 +615,7 @@ export function Home({
             })}
           </div>
         </section>
+
         <section className="shelterPromo">
           <div className="laptop">
             <ListingPreview
@@ -360,6 +642,7 @@ export function Home({
             </Link>
           </div>
         </section>
+
         {shop && (
           <section className="shopBanner">
             <ShoppingBag />
@@ -374,6 +657,7 @@ export function Home({
             </a>
           </section>
         )}
+
         <section>
           <div className="sectionHead">
             <h2>
