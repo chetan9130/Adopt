@@ -1,43 +1,136 @@
 import { NextRequest, NextResponse } from "next/server";
 import { Resend } from "resend";
 import { transaction } from "../../../lib/db";
+import { identity, localRequest } from "../../../lib/session";
+
+export const dynamic = "force-dynamic";
+
 export async function POST(r: NextRequest) {
-  if (
-    !process.env.CRON_SECRET ||
-    r.headers.get("authorization") !== "Bearer " + process.env.CRON_SECRET
-  )
+  const hasCronAuth =
+    Boolean(process.env.CRON_SECRET) &&
+    r.headers.get("authorization") === "Bearer " + process.env.CRON_SECRET;
+
+  let isLocalAdmin = false;
+  if (!hasCronAuth && localRequest(r)) {
+    const user = await identity(r);
+    if (user) {
+      isLocalAdmin = await transaction(async (db) => {
+        const res = await db.query(
+          "select (admin or role='admin') and not suspended as ok from adoption.accounts where id=$1",
+          [user.id],
+        );
+        return Boolean(res.rows[0]?.ok);
+      });
+    }
+  }
+
+  if (!hasCronAuth && !isLocalAdmin) {
     return new Response(null, { status: 403 });
-  const resend = new Resend(process.env.RESEND_API_KEY);
-  const sent = await transaction(async (db) => {
+  }
+
+  let body: any = {};
+  try {
+    body = await r.json();
+  } catch {
+    // Optional JSON body
+  }
+
+  const testMode =
+    process.env.EMAIL_TEST_MODE === "true" ||
+    !process.env.RESEND_API_KEY ||
+    isLocalAdmin;
+  const simulateFail = Boolean(testMode && body?.simulateFail);
+  const resend = !testMode ? new Resend(process.env.RESEND_API_KEY) : null;
+  const siteUrl = process.env.SITE_URL || "http://127.0.0.1:3000";
+
+  const result = await transaction(async (db) => {
     const { rows } = await db.query(
-      "select * from adoption.outbox where sent is null order by id limit 20 for update skip locked",
+      `select o.*, n.person, n.delivery_key
+       from adoption.outbox o
+       join adoption.notifications n on n.id = o.id
+       where o.status = 'queued' and o.sent is null
+       order by o.created asc, o.id asc
+       limit 20
+       for update of o skip locked`,
     );
-    let count = 0;
+
+    let sent = 0;
+    let failed = 0;
+    let skipped = 0;
+
     for (const row of rows) {
-      const { error } = await resend.emails.send(
-        {
-          from: process.env.EMAIL_FROM!,
-          to: row.recipient,
-          subject: row.event,
-          text:
-            row.event +
-            "\nOpen your account: " +
-            process.env.SITE_URL +
-            row.link +
-            "\nManage alerts: " +
-            process.env.SITE_URL +
-            "/dashboard?tab=Saved%20searches",
-        },
-        { idempotencyKey: row.id },
-      );
-      if (!error) {
-        await db.query("update adoption.outbox set sent=now() where id=$1", [
-          row.id,
-        ]);
-        count++;
+      // Recheck user alert preference and suspension before sending
+      const acct = (
+        await db.query(
+          "select email_alerts, suspended from adoption.accounts where id=$1",
+          [row.person],
+        )
+      ).rows[0];
+      if (!acct || acct.suspended || !acct.email_alerts) {
+        await db.query(
+          "update adoption.outbox set status='sent', sent=now(), last_error='Skipped: alerts disabled or account suspended', updated=now() where id=$1",
+          [row.id],
+        );
+        skipped++;
+        continue;
+      }
+
+      // Recheck pet availability before sending saved-search match alerts
+      if (String(row.delivery_key || "").startsWith("match:")) {
+        const petId = String(row.delivery_key).split(":")[1];
+        const pet = (
+          await db.query("select status from adoption.pets where id=$1", [
+            petId,
+          ])
+        ).rows[0];
+        if (!pet || pet.status !== "available") {
+          await db.query(
+            "update adoption.outbox set status='sent', sent=now(), last_error='Skipped: pet no longer available', updated=now() where id=$1",
+            [row.id],
+          );
+          skipped++;
+          continue;
+        }
+      }
+
+      try {
+        if (simulateFail) {
+          throw new Error("Simulated delivery failure (test mode)");
+        }
+        if (resend) {
+          const { error } = await resend.emails.send(
+            {
+              from: process.env.EMAIL_FROM!,
+              to: row.recipient,
+              subject: row.event,
+              text:
+                row.event +
+                "\nOpen your account: " +
+                siteUrl +
+                row.link +
+                "\nManage alerts: " +
+                siteUrl +
+                "/dashboard?tab=Saved%20searches",
+            },
+            { idempotencyKey: row.id },
+          );
+          if (error) throw new Error(error.message || "Resend error");
+        }
+        await db.query(
+          "update adoption.outbox set status='sent', sent=now(), attempts=attempts+1, last_error='', updated=now() where id=$1",
+          [row.id],
+        );
+        sent++;
+      } catch (err: any) {
+        await db.query(
+          "update adoption.outbox set status='failed', attempts=attempts+1, last_error=$2, updated=now() where id=$1",
+          [row.id, String(err?.message || "Delivery failed").slice(0, 500)],
+        );
+        failed++;
       }
     }
-    return count;
+    return { sent, failed, skipped, testMode };
   });
-  return NextResponse.json({ sent });
+
+  return NextResponse.json(result);
 }

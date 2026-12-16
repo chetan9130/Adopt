@@ -15,7 +15,8 @@ import {
 import { Home, Brand, Card, Stories } from "./home";
 import { Profile, Browse } from "./browse";
 import { Dashboard } from "./dashboard";
-import { api, auth, shop, formData } from "./client";
+import { AdminDashboard } from "./admin";
+import { api, auth, shop, formData, upload } from "./client";
 const shopHref = shop || "/shop";
 const nav = [
   ["Dogs", "/pets?species=Dog"],
@@ -35,6 +36,7 @@ function Login({
   message: any;
 }) {
   const [register, set] = useState(false);
+  const [recovery, setRecovery] = useState(false);
   return (
     <main className="wrap inside">
       <div className="login panel">
@@ -43,7 +45,13 @@ function Login({
           src="/media/logo.png"
           alt="AdoptDontShop.com"
         />
-        <h1>{register ? "Create an account" : "Welcome back"}</h1>
+        <h1>
+          {recovery
+            ? "Reset your password"
+            : register
+              ? "Create an account"
+              : "Welcome back"}
+        </h1>
         {auth && (
           <form
             className="formGrid"
@@ -51,6 +59,18 @@ function Login({
               e.preventDefault();
               const { email, password } = formData(e.currentTarget);
               try {
+                if (recovery) {
+                  const res = await auth!.auth.resetPasswordForEmail(email, {
+                    redirectTo:
+                      typeof window !== "undefined"
+                        ? window.location.origin + "/signin"
+                        : undefined,
+                  });
+                  if (res.error) throw res.error;
+                  message("Password reset instructions sent to your email.");
+                  setRecovery(false);
+                  return;
+                }
                 const result = register
                   ? await auth!.auth.signUp({ email, password })
                   : await auth!.auth.signInWithPassword({ email, password });
@@ -66,15 +86,26 @@ function Login({
               Email
               <input type="email" required name="email" />
             </label>
-            <label>
-              Password
-              <input type="password" minLength={8} required name="password" />
-            </label>
+            {!recovery && (
+              <label>
+                Password
+                <input type="password" minLength={8} required name="password" />
+              </label>
+            )}
             <button className="red">
-              {register ? "Create account" : "Sign in"}
+              {recovery
+                ? "Send reset link"
+                : register
+                  ? "Create account"
+                  : "Sign in"}
             </button>
-            <button type="button" onClick={() => set(!register)}>
-              {register ? "Sign in instead" : "Create an account"}
+            {!recovery && (
+              <button type="button" onClick={() => set(!register)}>
+                {register ? "Sign in instead" : "Create an account"}
+              </button>
+            )}
+            <button type="button" onClick={() => setRecovery(!recovery)}>
+              {recovery ? "Back to sign in" : "Forgot password?"}
             </button>
           </form>
         )}
@@ -82,24 +113,28 @@ function Login({
           <>
             <p>Explore the local demo with one of these accounts.</p>
             <div className="formGrid">
-              {["Adopter", "Private owner", "Shelter", "Administrator"].map(
-                (r, i) => (
-                  <button
-                    key={r}
-                    onClick={async () => {
-                      try {
-                        await api({ action: "demo", role: i + 1 });
-                        complete();
-                      } catch (err: any) {
-                        message(err.message);
-                      }
-                    }}
-                  >
-                    {r}
-                    <ArrowRight size={16} />
-                  </button>
-                ),
-              )}
+              {[
+                "Adopter",
+                "Private owner",
+                "Shelter",
+                "Administrator",
+                "Moderator",
+              ].map((r, i) => (
+                <button
+                  key={r}
+                  onClick={async () => {
+                    try {
+                      await api({ action: "demo", role: i + 1 });
+                      complete();
+                    } catch (err: any) {
+                      message(err.message);
+                    }
+                  }}
+                >
+                  {r}
+                  <ArrowRight size={16} />
+                </button>
+              ))}
             </div>
           </>
         )}
@@ -334,6 +369,23 @@ export default function Site({ initial }: { initial?: any }) {
     );
   } else if (path === "/signin")
     content = <Login demo={data.demo} complete={complete} message={message} />;
+  else if (path === "/admin")
+    content = data.user ? (
+      <AdminDashboard
+        version={version}
+        action={action}
+        message={message}
+        onReload={() => reload((n) => n + 1)}
+      />
+    ) : (
+      <main className="wrap inside">
+        <h1>Admin dashboard</h1>
+        <p>Sign in with an administrator or moderator account to continue.</p>
+        <button className="red" onClick={login}>
+          Sign in
+        </button>
+      </main>
+    );
   else if (
     ["/dashboard", "/notifications", "/list", "/organizations/new"].includes(
       path,
@@ -389,6 +441,59 @@ export default function Site({ initial }: { initial?: any }) {
         <h1>Happy Tails</h1>
         <p>Meet the people and pets behind our adoption stories.</p>
         <Stories stories={data.stories} />
+        <form
+          className="panel formGrid"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            const f = e.currentTarget;
+            const vals = formData(f);
+            const file = new FormData(f).get("photo") as File;
+            try {
+              const photo = file?.size
+                ? await upload(file)
+                : "/media/story0.webp";
+              if (
+                await action(
+                  {
+                    action: "submitStory",
+                    names: vals.names,
+                    quote: vals.quote,
+                    photo,
+                    consent: true,
+                  },
+                  "Story submitted for moderation review.",
+                )
+              ) {
+                f.reset();
+              }
+            } catch (err: any) {
+              message(err.message);
+            }
+          }}
+        >
+          <h2>Share your Happy Tails story</h2>
+          <label>
+            Your names (e.g. Alex &amp; Bella)
+            <input name="names" required />
+          </label>
+          <label>
+            Your story
+            <textarea name="quote" required />
+          </label>
+          <label>
+            Photo (optional)
+            <input
+              name="photo"
+              type="file"
+              accept="image/png,image/jpeg,image/webp"
+            />
+          </label>
+          <label className="check">
+            <input type="checkbox" name="consent" required />I give permission
+            to publish this story and photo.
+          </label>
+          <button className="red">Submit story for review</button>
+        </form>
       </main>
     );
   else if (path === "/shop")
@@ -463,6 +568,11 @@ export default function Site({ initial }: { initial?: any }) {
                 {account && (
                   <div className="dropdown">
                     <Link href="/dashboard">My dashboard</Link>
+                    {(data.account?.admin ||
+                      data.account?.role === "admin" ||
+                      data.account?.role === "moderator") && (
+                      <Link href="/admin">Admin dashboard</Link>
+                    )}
                     <button
                       onClick={async () => {
                         try {

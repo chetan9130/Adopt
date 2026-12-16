@@ -61,6 +61,20 @@ async function local() {
           ])
             await tx.exec(await readFile(path.join(process.cwd(), file), "utf8"));
         }
+        const full = await tx.query<{ existing: string | null }>(
+          "select to_regclass('adoption.site_settings')::text existing",
+        );
+        if (!full.rows[0].existing) {
+          await tx.exec(
+            await readFile(
+              path.join(
+                process.cwd(),
+                "supabase/migrations/004_full_platform.sql",
+              ),
+              "utf8",
+            ),
+          );
+        }
       });
       return db;
     })().catch((error) => {

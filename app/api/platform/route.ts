@@ -1,9 +1,25 @@
 import { catalog } from "../../../lib/catalog";
 import { NextRequest, NextResponse } from "next/server";
-import { transaction, scoped, one, hosted } from "../../../lib/db";
+import { transaction, scoped, hosted } from "../../../lib/db";
 import { identity, localRequest } from "../../../lib/session";
-import { act, dashboard, requireValue, Problem } from "../../../lib/platform";
+import {
+  act,
+  adminView,
+  dashboard,
+  requireValue,
+  Problem,
+} from "../../../lib/platform";
+import { checkRateLimit } from "../../../lib/rate-limit";
+
 export const dynamic = "force-dynamic";
+
+const RATE_LIMITS: Record<string, [number, number]> = {
+  newsletter: [20, 60_000],
+  report: [10, 60_000],
+  apply: [25, 60_000],
+  submitStory: [10, 60_000],
+};
+
 async function handle(r: NextRequest, post: boolean) {
   try {
     const b = post ? await r.json() : {},
@@ -16,7 +32,7 @@ async function handle(r: NextRequest, post: boolean) {
       );
     if (b.action === "demo") {
       requireValue(
-        localRequest(r) && [0, 1, 2, 3, 4].includes(b.role),
+        localRequest(r) && [0, 1, 2, 3, 4, 5].includes(b.role),
         "Local demo only.",
         403,
       );
@@ -28,7 +44,23 @@ async function handle(r: NextRequest, post: boolean) {
       });
       return res;
     }
+
     const user = await identity(r);
+
+    if (post && b.action && RATE_LIMITS[b.action]) {
+      const [limit, windowMs] = RATE_LIMITS[b.action];
+      const clientKey =
+        user?.id ||
+        r.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
+        "local";
+      const ok = checkRateLimit(`${b.action}:${clientKey}`, limit, windowMs);
+      requireValue(
+        ok,
+        "Too many requests. Please wait a moment and try again.",
+        429,
+      );
+    }
+
     const data = await transaction(async (db) => {
       if (hosted && user)
         await db.query(
@@ -43,6 +75,10 @@ async function handle(r: NextRequest, post: boolean) {
       if (view === "dashboard") {
         requireValue(user, "Sign in to open your dashboard.", 401);
         return dashboard(db, user.id);
+      }
+      if (view === "admin") {
+        requireValue(user, "Sign in to open the admin dashboard.", 401);
+        return adminView(db, user.id);
       }
       return catalog(db, user?.id || null, localRequest(r));
     });
@@ -67,5 +103,6 @@ async function handle(r: NextRequest, post: boolean) {
     );
   }
 }
+
 export const GET = (r: NextRequest) => handle(r, false);
 export const POST = (r: NextRequest) => handle(r, true);

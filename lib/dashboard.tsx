@@ -19,6 +19,16 @@ export function Listing({
   message: any;
 }) {
   const [busy, setBusy] = useState(false);
+  const [existingPhotos, setExistingPhotos] = useState<string[]>(
+    pet?.photos || [],
+  );
+  const movePhoto = (idx: number, delta: number) => {
+    const next = [...existingPhotos];
+    const target = idx + delta;
+    if (target < 0 || target >= next.length) return;
+    [next[idx], next[target]] = [next[target], next[idx]];
+    setExistingPhotos(next);
+  };
   return (
     <form
       className="panel formGrid two"
@@ -33,7 +43,7 @@ export function Listing({
         setBusy(true);
         try {
           const files = (fd.getAll("photos") as File[]).filter((f) => f.size);
-          const photos = [...(pet?.photos || [])];
+          const photos = [...existingPhotos];
           for (const file of files) photos.push(await upload(file));
           if (
             await action(
@@ -153,6 +163,42 @@ export function Listing({
           Special needs
         </label>
       </div>
+      {existingPhotos.length > 0 && (
+        <div className="full">
+          <strong>Current photos (ordered)</strong>
+          <div className="thumbs">
+            {existingPhotos.map((src, i) => (
+              <div key={src + i} className="record">
+                <img src={src} alt={`Pet photo ${i + 1}`} />
+                <div className="actions">
+                  <button
+                    type="button"
+                    disabled={i === 0}
+                    onClick={() => movePhoto(i, -1)}
+                  >
+                    ←
+                  </button>
+                  <button
+                    type="button"
+                    disabled={i === existingPhotos.length - 1}
+                    onClick={() => movePhoto(i, 1)}
+                  >
+                    →
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setExistingPhotos(existingPhotos.filter((_, j) => j !== i))
+                    }
+                  >
+                    Remove
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
       <label className="full">
         Pet photos (up to 5 MB each)
         <input
@@ -175,10 +221,12 @@ export function Listing({
 }
 function Workflow({
   a,
+  events,
   action,
   message,
 }: {
   a: any;
+  events: any[];
   action: any;
   message: any;
 }) {
@@ -188,8 +236,8 @@ function Workflow({
     ? {
         submitted: ["requestInfo", "meeting"],
         reviewing: ["requestInfo", "meeting"],
-        "meeting proposed": ["meeting"],
-        "meeting confirmed": ["accept", "meeting"],
+        "meeting proposed": ["meeting", "cancelMeeting"],
+        "meeting confirmed": ["accept", "meeting", "cancelMeeting"],
         accepted: ["handover"],
         withdrawn: ["reopen"],
       }
@@ -197,13 +245,14 @@ function Workflow({
         submitted: ["withdraw"],
         reviewing: ["withdraw"],
         "info requested": ["respond", "withdraw"],
-        "meeting proposed": ["confirm", "withdraw"],
-        "meeting confirmed": ["withdraw"],
+        "meeting proposed": ["confirm", "cancelMeeting", "withdraw"],
+        "meeting confirmed": ["cancelMeeting", "withdraw"],
         accepted: ["withdraw"],
       };
   const names: Record<string, string> = {
     requestInfo: "Request information",
-    meeting: "Propose meeting",
+    meeting: "Propose / reschedule meeting",
+    cancelMeeting: "Cancel meeting",
     accept: "Accept applicant",
     handover: "Complete handover",
     respond: "Reply",
@@ -228,6 +277,19 @@ function Workflow({
         >
           Download agreement
         </button>
+      )}
+      {events.length > 0 && (
+        <div>
+          <small>
+            History:{" "}
+            {events
+              .map(
+                (ev) =>
+                  `${ev.event} (${new Date(ev.created).toLocaleDateString()})`,
+              )
+              .join(" → ")}
+          </small>
+        </div>
       )}
       <div className="actions">
         {(options[a.status] || []).map((k) => (
@@ -343,8 +405,12 @@ export function Dashboard({
   if (!d)
     return <main className="wrap inside">{error || "Loading dashboard…"}</main>;
   const owned = d.organizations.filter((o: any) => o.mine);
+  const isMod = Boolean(
+    d.user.admin || d.user.role === "admin" || d.user.role === "moderator",
+  );
   const tabs = [
     "Overview",
+    "Profile",
     "Favorites",
     "Saved searches",
     "Applications",
@@ -352,7 +418,7 @@ export function Dashboard({
     "Create listing",
     "Organization",
     "Inbox",
-    ...(d.user.admin ? ["Admin review"] : []),
+    ...(isMod ? ["Admin review"] : []),
   ];
   const list = (
     arr: any[],
@@ -361,14 +427,23 @@ export function Dashboard({
   ) => (arr.length ? arr.map(fn) : <p className="empty">{empty}</p>);
   return (
     <main className="wrap inside">
-      <small className="crumb">{d.user.email}</small>
-      <h1>
-        {d.user.admin
-          ? "Admin dashboard"
-          : owned.length
-            ? "Shelter dashboard"
-            : "My dashboard"}
-      </h1>
+      <div className="resultHead">
+        <div>
+          <small className="crumb">{d.user.email}</small>
+          <h1>
+            {isMod
+              ? "Admin dashboard"
+              : owned.length
+                ? "Shelter dashboard"
+                : "My dashboard"}
+          </h1>
+        </div>
+        {isMod && (
+          <Link className="red" href="/admin">
+            Open full Admin dashboard
+          </Link>
+        )}
+      </div>
       <nav className="tabs">
         {tabs.map((t) => (
           <button
@@ -412,6 +487,55 @@ export function Dashboard({
               .map(card)}
           </div>
         </>
+      )}
+      {tab === "Profile" && (
+        <form
+          className="panel formGrid"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const vals = formData(e.currentTarget);
+            const fd = new FormData(e.currentTarget);
+            action(
+              {
+                action: "profile",
+                ...vals,
+                email_alerts: fd.has("email_alerts"),
+              },
+              "Profile updated.",
+            );
+          }}
+        >
+          <h2>Account profile &amp; alert preferences</h2>
+          <label>
+            Display name
+            <input
+              name="display_name"
+              defaultValue={d.user.display_name || ""}
+            />
+          </label>
+          <label>
+            City
+            <input name="city" defaultValue={d.user.city || ""} />
+          </label>
+          <label>
+            Phone
+            <input name="phone" defaultValue={d.user.phone || ""} />
+          </label>
+          <label>
+            About you
+            <textarea name="bio" defaultValue={d.user.bio || ""} />
+          </label>
+          <label className="check">
+            <input
+              type="checkbox"
+              name="email_alerts"
+              defaultChecked={d.user.email_alerts !== false}
+            />
+            Receive email notifications for adoption updates &amp; saved-search
+            alerts
+          </label>
+          <button className="red">Save profile</button>
+        </form>
       )}
       {tab === "Favorites" && (
         <div className="resultGrid">
@@ -482,6 +606,7 @@ export function Dashboard({
             <Workflow
               key={a.id + a.status}
               a={a}
+              events={(d.events || []).filter((e: any) => e.application === a.id)}
               action={action}
               message={message}
             />
@@ -495,20 +620,53 @@ export function Dashboard({
             <div className="record" key={p.id}>
               <small className="pill">{p.status}</small>
               <h3>{p.name}</h3>
-              {["draft", "declined"].includes(p.status) ? (
-                <button
-                  onClick={() => {
-                    setEdit(p);
-                    setTab("Create listing");
-                  }}
-                >
-                  Edit listing
-                </button>
-              ) : (
-                ["available", "hold", "adopted"].includes(p.status) && (
-                  <Link href={"/pets/" + p.id}>View profile</Link>
-                )
+              {p.review_notes && (
+                <p>
+                  <strong>Moderation feedback:</strong> {p.review_notes}
+                </p>
               )}
+              <div className="actions">
+                {["draft", "declined", "changes_requested"].includes(
+                  p.status,
+                ) ? (
+                  <button
+                    onClick={() => {
+                      setEdit(p);
+                      setTab("Create listing");
+                    }}
+                  >
+                    Edit listing
+                  </button>
+                ) : (
+                  ["available", "hold", "adopted"].includes(p.status) && (
+                    <Link href={"/pets/" + p.id}>View profile</Link>
+                  )
+                )}
+                {p.status === "available" && (
+                  <button
+                    onClick={() =>
+                      action(
+                        { action: "listingStatus", id: p.id, status: "archived" },
+                        "Listing archived.",
+                      )
+                    }
+                  >
+                    Archive
+                  </button>
+                )}
+                {p.status === "archived" && (
+                  <button
+                    onClick={() =>
+                      action(
+                        { action: "listingStatus", id: p.id, status: "available" },
+                        "Listing relisted.",
+                      )
+                    }
+                  >
+                    Relist
+                  </button>
+                )}
+              </div>
             </div>
           ),
           "Create your first listing to get started.",
@@ -653,29 +811,43 @@ export function Dashboard({
           </form>
         </>
       )}
-      {tab === "Inbox" &&
-        list(
-          d.notifications,
-          (n: any) => (
-            <div className="record" key={n.id}>
-              <small>{new Date(n.created).toLocaleString()}</small>
-              <h3>{n.event}</h3>
-              <div className="actions">
-                <Link href={n.link}>Open record</Link>
-                {!n.seen && (
-                  <button
-                    onClick={() =>
-                      action({ action: "read", id: n.id }, "Marked as read.")
-                    }
-                  >
-                    Mark as read
-                  </button>
-                )}
-              </div>
+      {tab === "Inbox" && (
+        <>
+          {d.notifications.some((n: any) => !n.seen) && (
+            <div className="actions">
+              <button
+                onClick={() =>
+                  action({ action: "readAll" }, "All notifications marked read.")
+                }
+              >
+                Mark all as read
+              </button>
             </div>
-          ),
-          "You’re all caught up.",
-        )}
+          )}
+          {list(
+            d.notifications,
+            (n: any) => (
+              <div className="record" key={n.id}>
+                <small>{new Date(n.created).toLocaleString()}</small>
+                <h3>{n.event}</h3>
+                <div className="actions">
+                  <Link href={n.link}>Open record</Link>
+                  {!n.seen && (
+                    <button
+                      onClick={() =>
+                        action({ action: "read", id: n.id }, "Marked as read.")
+                      }
+                    >
+                      Mark as read
+                    </button>
+                  )}
+                </div>
+              </div>
+            ),
+            "You’re all caught up.",
+          )}
+        </>
+      )}
       {tab === "Admin review" && (
         <>
           <h2>Organization approvals</h2>

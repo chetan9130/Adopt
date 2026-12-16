@@ -12,7 +12,7 @@ export const localRequest = (r: NextRequest) =>
 export async function identity(r: NextRequest) {
   if (localRequest(r)) {
     const n = r.cookies.get("demo-account")?.value;
-    return /^[1-4]$/.test(n || "")
+    return /^[1-5]$/.test(n || "")
       ? { id: demoAccount(Number(n)), email: "" }
       : null;
   }

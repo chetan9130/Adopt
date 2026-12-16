@@ -47,6 +47,17 @@ Demo account selection is for loopback use on a trusted development machine. Kee
 - **Shop** appears when `NEXT_PUBLIC_SHOP_URL` is configured. Urgent listings appear until their reviewed deadline. The local demo identifies its simulated urgency and omits a live deadline countdown.
 - **Assets** are stored in `public/media`. The original paw-heart mark renders as vector artwork. Fonts are bundled locally.
 
+## API Inventory
+
+- `GET /api/platform` — Public catalog (pets, approved shelters, published Happy Tails stories, places, site settings, user favorites & unread count).
+- `GET /api/platform?view=dashboard` — Authenticated user/owner/shelter dashboard (profile, listings, applications, events, meetings, adoption records, favorites, saved searches, notifications, organizations, staff & invites).
+- `GET /api/platform?view=admin` — Moderator/Admin dashboard (real DB counters, all listings, organizations, staff, users, applications, events, adoption records, reports, stories, subscribers, email outbox, site settings, audit logs, moderation decisions).
+- `POST /api/platform` — Validated, RLS-enforced actions (`profile`, `favorite`, `saveSearch`, `editSearch`, `deleteSearch`, `read`, `readAll`, `newsletter`, `unsubscribeNewsletter`, `report`, `submitStory`, `organization`, `orgProfile`, `staff`, `inviteStaff`, `updateStaff`, `removeStaff`, `revokeInvite`, `listing`, `listingStatus`, `apply`, `requestInfo`, `respond`, `meeting`, `cancelMeeting`, `confirm`, `accept`, `withdraw`, `reopen`, `handover`, `listingDecision`, `orgDecision`, `reportDecision`, `resolve`, `storyDecision`, `userRole`, `userSuspend`, `siteSettings`, `retryEmail`). Rate-limited on `report`, `newsletter`, `apply`, and `submitStory`.
+- `POST /api/upload` — Authenticated image/PDF upload (public pet photos vs private verification/agreement documents, 5 MB limit).
+- `GET /api/document?key=...` — Authorized private document download.
+- `GET /api/media/[key]` — Local demo media serving.
+- `POST /api/deliver` — Persistent email outbox worker (`Authorization: Bearer <CRON_SECRET>` or local admin test mode). Rechecks pet availability & user `email_alerts` preference, tracks `attempts`/`status`/`last_error`, and supports local test mode (`EMAIL_TEST_MODE=true`).
+
 ## Verification
 
 ```sh
