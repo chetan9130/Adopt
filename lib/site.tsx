@@ -15,7 +15,7 @@ import {
 import { Home, Brand, Card, Stories } from "./home";
 import { Profile, Browse } from "./browse";
 import { Dashboard } from "./dashboard";
-import { AdminDashboard } from "./admin";
+import { AdminDashboard, AdminLogin } from "./admin";
 import { api, auth, shop, formData, upload } from "./client";
 const shopHref = shop || "/shop";
 const nav = [
@@ -369,6 +369,15 @@ export default function Site({ initial }: { initial?: any }) {
     );
   } else if (path === "/signin")
     content = <Login demo={data.demo} complete={complete} message={message} />;
+  else if (path === "/admin/login")
+    content = (
+      <AdminLogin
+        onSuccess={() => {
+          reload((n) => n + 1);
+          router.replace("/admin");
+        }}
+      />
+    );
   else if (path === "/admin")
     content = data.user ? (
       <AdminDashboard
@@ -376,15 +385,24 @@ export default function Site({ initial }: { initial?: any }) {
         action={action}
         message={message}
         onReload={() => reload((n) => n + 1)}
+        onSignOut={async () => {
+          try {
+            await fetch("/api/admin/auth", { method: "DELETE" });
+            if (data.demo) await api({ action: "demo", role: 0 });
+            else await auth?.auth.signOut();
+          } finally {
+            reload((n) => n + 1);
+            router.replace("/admin/login");
+          }
+        }}
       />
     ) : (
-      <main className="wrap inside">
-        <h1>Admin dashboard</h1>
-        <p>Sign in with an administrator or moderator account to continue.</p>
-        <button className="red" onClick={login}>
-          Sign in
-        </button>
-      </main>
+      <AdminLogin
+        onSuccess={() => {
+          reload((n) => n + 1);
+          router.replace("/admin");
+        }}
+      />
     );
   else if (
     ["/dashboard", "/notifications", "/list", "/organizations/new"].includes(
@@ -533,6 +551,22 @@ export default function Site({ initial }: { initial?: any }) {
         <Link href="/">Back to home</Link>
       </main>
     );
+  const isAdminRoute = path === "/admin" || path === "/admin/login";
+  if (isAdminRoute) {
+    return (
+      <>
+        <div id="content">{content}</div>
+        {msg && (
+          <div className="toast" role="status">
+            {msg}
+            <button aria-label="Dismiss" onClick={() => message("")}>
+              <X size={16} />
+            </button>
+          </div>
+        )}
+      </>
+    );
+  }
   return (
     <>
       <a className="skip" href="#content">

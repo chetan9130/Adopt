@@ -258,19 +258,46 @@ test("concurrent acceptance, duplicate applications, repeated handover, and emai
   ).toBe(true);
 });
 
-test("browser smoke test: admin dashboard modules and end-to-end adoption flow", async ({
+test("browser smoke test: separate admin login and admin dashboard modules", async ({
   page,
 }) => {
-  await page.goto("/signin");
-  await page.getByRole("button", { name: "Administrator", exact: true }).click();
-  await page.goto("/admin");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/admin/login");
+  await expect(
+    page.getByRole("heading", { name: "Administrator Sign In" }),
+  ).toBeVisible();
+  await page.screenshot({
+    path: test.info().outputPath("admin-login.png"),
+    fullPage: true,
+  });
+
+  // Wrong password rejected
+  await page.locator('input[name="email"]').fill("admin@adoptdontshop.com");
+  await page.locator('input[name="password"]').fill("wrong-password");
+  await page.getByRole("button", { name: "Sign in to Admin Console" }).click();
+  await expect(page.locator(".adminLoginError")).toContainText(
+    "Invalid administrator",
+  );
+
+  // Valid admin credentials sign in and open /admin
+  await page.locator('input[name="password"]').fill("Admin@Adopt2026!");
+  await page.getByRole("button", { name: "Sign in to Admin Console" }).click();
   await expect(
     page.getByRole("heading", { name: "Admin dashboard" }),
   ).toBeVisible();
-  await expect(page.getByRole("button", { name: /Available pets/ })).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: /Available pets/ }),
+  ).toBeVisible();
+  await page.screenshot({
+    path: test.info().outputPath("admin-overview.png"),
+    fullPage: true,
+  });
+
   await page.getByRole("button", { name: "Pet listings", exact: true }).click();
   await expect(page.getByPlaceholder(/Search name, breed/)).toBeVisible();
-  await page.getByRole("button", { name: "Settings & audit logs", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Settings & audit logs", exact: true })
+    .click();
   await expect(
     page.getByRole("heading", { name: "Public site settings" }),
   ).toBeVisible();

@@ -1,7 +1,154 @@
 "use client";
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { api, download, formData, headers } from "./client";
+import {
+  LayoutDashboard,
+  PawPrint,
+  Building2,
+  Users,
+  FileCheck2,
+  Flag,
+  Sparkles,
+  Mail,
+  Settings,
+  ShieldCheck,
+  Search,
+  RefreshCw,
+  ExternalLink,
+  AlertTriangle,
+  CheckCircle2,
+  Clock,
+  Star,
+  Download,
+  X,
+  ArrowRight,
+  RotateCcw,
+  Send,
+  FileText,
+  Lock,
+  LogOut,
+  Eye,
+  EyeOff,
+} from "lucide-react";
+import { api, auth, download, formData, headers } from "./client";
+
+export function AdminLogin({ onSuccess }: { onSuccess: () => void }) {
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [showPw, setShowPw] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErr("");
+    setBusy(true);
+    try {
+      const res = await fetch("/api/admin/auth", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, password }),
+      });
+      if (res.ok) {
+        onSuccess();
+        return;
+      }
+      // Fallback: if Supabase Auth is configured, allow moderator/admin Supabase accounts
+      if (auth) {
+        const supa = await auth.auth.signInWithPassword({ email, password });
+        if (!supa.error && supa.data.session) {
+          onSuccess();
+          return;
+        }
+      }
+      const data = await res.json().catch(() => ({}));
+      setErr(data.error || "Invalid administrator credentials.");
+    } catch {
+      setErr("Unable to sign in. Please try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="adminLoginPage">
+      <div className="adminLoginCard">
+        <div className="adminLoginBrand">
+          <div className="adminLoginIcon">
+            <ShieldCheck size={24} color="#fff" />
+          </div>
+          <div>
+            <strong>Adopt Don’t Shop</strong>
+            <small>Operations &amp; Admin Console</small>
+          </div>
+        </div>
+
+        <h1>Administrator Sign In</h1>
+        <p className="adminLoginSub">
+          Restricted access for authorized moderators and administrators.
+        </p>
+
+        {err && (
+          <div className="adminLoginError" role="alert">
+            <AlertTriangle size={16} />
+            <span>{err}</span>
+          </div>
+        )}
+
+        <form className="adminLoginForm" onSubmit={submit}>
+          <label className="adminField">
+            <span>Admin email</span>
+            <input
+              type="email"
+              name="email"
+              required
+              autoComplete="username"
+              placeholder="admin@adoptdontshop.com"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+            />
+          </label>
+
+          <label className="adminField">
+            <span>Password</span>
+            <div className="adminPwWrap">
+              <input
+                type={showPw ? "text" : "password"}
+                name="password"
+                required
+                autoComplete="current-password"
+                placeholder="Enter your password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+              />
+              <button
+                type="button"
+                className="adminPwToggle"
+                aria-label={showPw ? "Hide password" : "Show password"}
+                onClick={() => setShowPw(!showPw)}
+              >
+                {showPw ? <EyeOff size={16} /> : <Eye size={16} />}
+              </button>
+            </div>
+          </label>
+
+          <button
+            type="submit"
+            disabled={busy}
+            className="adminBtn primary adminLoginSubmit"
+          >
+            <Lock size={15} />
+            {busy ? "Verifying…" : "Sign in to Admin Console"}
+          </button>
+        </form>
+
+        <div className="adminLoginFoot">
+          <Link href="/">← Back to Adopt Don’t Shop</Link>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 type ModuleKey =
   | "Overview"
@@ -14,32 +161,117 @@ type ModuleKey =
   | "Notification delivery"
   | "Settings & audit logs";
 
-const MODULES: ModuleKey[] = [
-  "Overview",
-  "Pet listings",
-  "Shelters & rescues",
-  "Users",
-  "Applications & adoptions",
-  "Reports",
-  "Homepage & content",
-  "Notification delivery",
-  "Settings & audit logs",
+const NAV_GROUPS: {
+  label: string;
+  items: { key: ModuleKey; Icon: any; badgeKey?: string }[];
+}[] = [
+  {
+    label: "Workspace",
+    items: [{ key: "Overview", Icon: LayoutDashboard }],
+  },
+  {
+    label: "Moderation",
+    items: [
+      { key: "Pet listings", Icon: PawPrint, badgeKey: "pendingPets" },
+      { key: "Shelters & rescues", Icon: Building2, badgeKey: "pendingOrgs" },
+      { key: "Reports", Icon: Flag, badgeKey: "openReports" },
+    ],
+  },
+  {
+    label: "Operations",
+    items: [
+      { key: "Applications & adoptions", Icon: FileCheck2 },
+      { key: "Users", Icon: Users },
+      {
+        key: "Notification delivery",
+        Icon: Mail,
+        badgeKey: "failedEmails",
+      },
+    ],
+  },
+  {
+    label: "Publishing & System",
+    items: [
+      { key: "Homepage & content", Icon: Sparkles, badgeKey: "pendingStories" },
+      { key: "Settings & audit logs", Icon: Settings },
+    ],
+  },
 ];
+
+const MODULE_META: Record<ModuleKey, string> = {
+  Overview: "Live platform health, moderation queues, and recent activity.",
+  "Pet listings":
+    "Review submissions, inspect photos, manage featured status, and moderate listings.",
+  "Shelters & rescues":
+    "Verify rescue documents, inspect staff memberships, and manage organization standing.",
+  Users:
+    "Search member accounts, review organization memberships, and manage roles or access.",
+  "Applications & adoptions":
+    "Audit adoption workflow timelines, handover records, and signed agreements.",
+  Reports:
+    "Triage user-submitted listing reports with internal notes and documented outcomes.",
+  "Homepage & content":
+    "Curate featured pets, verified urgent deadlines, Happy Tails stories, and subscribers.",
+  "Notification delivery":
+    "Monitor the persistent email queue, inspect failures, and retry eligible deliveries.",
+  "Settings & audit logs":
+    "Configure public site settings and review the immutable administrative audit trail.",
+};
+
+function badgeTone(status: string): string {
+  const s = (status || "").toLowerCase();
+  if (
+    [
+      "available",
+      "approved",
+      "published",
+      "completed",
+      "sent",
+      "resolved",
+      "active",
+      "accepted",
+    ].includes(s)
+  )
+    return "adminBadge success";
+  if (
+    [
+      "pending",
+      "hold",
+      "queued",
+      "reviewing",
+      "submitted",
+      "info requested",
+      "meeting proposed",
+      "meeting confirmed",
+      "changes_requested",
+      "moderator",
+    ].includes(s)
+  )
+    return "adminBadge warn";
+  if (
+    ["declined", "rejected", "suspended", "failed", "open", "admin"].includes(s)
+  )
+    return "adminBadge danger";
+  return "adminBadge neutral";
+}
 
 export function AdminDashboard({
   version,
   action,
   message,
   onReload,
+  onSignOut,
 }: {
   version: number;
   action: (body: any, success: string) => Promise<boolean>;
   message: (msg: string) => void;
   onReload: () => void;
+  onSignOut?: () => void;
 }) {
   const [data, setData] = useState<any>(null);
   const [error, setError] = useState("");
   const [mod, setMod] = useState<ModuleKey>("Overview");
+  const [delivering, setDelivering] = useState(false);
 
   // Filters
   const [petQuery, setPetQuery] = useState("");
@@ -50,9 +282,10 @@ export function AdminDashboard({
   const [reportFilter, setReportFilter] = useState("open");
   const [auditQuery, setAuditQuery] = useState("");
 
-  // Moderation confirmation dialog state
+  // Moderation confirmation modal state
   const [pendingAction, setPendingAction] = useState<{
     title: string;
+    subtitle?: string;
     payload: Record<string, any>;
     success: string;
     requireReason?: boolean;
@@ -75,18 +308,40 @@ export function AdminDashboard({
     };
   }, [version]);
 
+  useEffect(() => {
+    if (!pendingAction) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setPendingAction(null);
+        setReason("");
+        setNotes("");
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [pendingAction]);
+
   if (error) {
     return (
       <main className="wrap inside">
-        <h1>Admin dashboard</h1>
-        <p className="empty">{error}</p>
-        <Link href="/dashboard">Back to my dashboard</Link>
+        <div className="adminErrorCard">
+          <ShieldCheck size={32} color="#d71f30" />
+          <h1>Admin dashboard</h1>
+          <p>{error}</p>
+          <Link className="red" href="/dashboard">
+            Back to my dashboard
+          </Link>
+        </div>
       </main>
     );
   }
 
   if (!data) {
-    return <main className="wrap inside">Loading admin dashboard…</main>;
+    return (
+      <main className="wrap inside">
+        <div className="adminLoading">Loading operations console…</div>
+      </main>
+    );
   }
 
   const isAdmin = Boolean(
@@ -115,7 +370,8 @@ export function AdminDashboard({
     if (petSpecies && p.species !== petSpecies) return false;
     if (petQuery) {
       const q = petQuery.toLowerCase();
-      const hay = `${p.name} ${p.breed} ${p.city} ${p.owner_email || ""} ${p.org_name || ""}`.toLowerCase();
+      const hay =
+        `${p.name} ${p.breed} ${p.city} ${p.owner_email || ""} ${p.org_name || ""}`.toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;
@@ -128,7 +384,9 @@ export function AdminDashboard({
   const filteredUsers = data.users.filter((u: any) => {
     if (!userQuery) return true;
     const q = userQuery.toLowerCase();
-    return `${u.email} ${u.display_name || ""} ${u.role}`.toLowerCase().includes(q);
+    return `${u.email} ${u.display_name || ""} ${u.role}`
+      .toLowerCase()
+      .includes(q);
   });
 
   const filteredReports = data.reports.filter((r: any) =>
@@ -143,959 +401,1609 @@ export function AdminDashboard({
       .includes(q);
   });
 
+  const runDeliveryQueue = async () => {
+    setDelivering(true);
+    try {
+      const res = await fetch("/api/deliver", {
+        method: "POST",
+        headers: {
+          ...(await headers()),
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({}),
+      });
+      const out = await res.json();
+      if (!res.ok) throw new Error(out.error || "Delivery failed.");
+      message(
+        `Processed queue: ${out.sent} sent, ${out.failed} failed, ${out.skipped} skipped.`,
+      );
+      onReload();
+    } catch (e: any) {
+      message(e.message);
+    } finally {
+      setDelivering(false);
+    }
+  };
+
   return (
-    <main className="wrap inside">
-      <div className="resultHead">
-        <div>
-          <small className="crumb">
-            {data.currentUser.email} · {isAdmin ? "Administrator" : "Moderator"}
-          </small>
-          <h1>Admin dashboard</h1>
+    <div className="adminShell">
+      <aside className="adminSidebar" aria-label="Admin navigation">
+        <div className="adminBrandBox">
+          <div className="adminBrandTitle">
+            <ShieldCheck size={18} color="#d71f30" />
+            <span>Operations Console</span>
+          </div>
+          <div className="adminUserMeta">
+            <span className={badgeTone(isAdmin ? "admin" : "moderator")}>
+              {isAdmin ? "Administrator" : "Moderator"}
+            </span>
+            <small title={data.currentUser.email}>{data.currentUser.email}</small>
+          </div>
         </div>
-        <Link href="/dashboard">User dashboard</Link>
-      </div>
 
-      <nav className="tabs" aria-label="Admin sections">
-        {MODULES.map((m) => (
-          <button
-            key={m}
-            type="button"
-            className={mod === m ? "active" : ""}
-            onClick={() => setMod(m)}
-          >
-            {m}
-          </button>
-        ))}
-      </nav>
+        <nav className="adminNav" aria-label="Admin sections">
+          {NAV_GROUPS.map((group) => (
+            <div key={group.label} className="adminNavGroup">
+              <div className="adminNavGroupLabel">{group.label}</div>
+              {group.items.map(({ key, Icon, badgeKey }) => {
+                const count = badgeKey ? Number(c[badgeKey] || 0) : 0;
+                const active = mod === key;
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    className={"adminNavItem " + (active ? "active" : "")}
+                    onClick={() => setMod(key)}
+                  >
+                    <Icon size={16} />
+                    <span>{key}</span>
+                    {count > 0 && (
+                      <em className="adminNavBadge">{count}</em>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          ))}
+        </nav>
 
-      {pendingAction && (
-        <form className="panel formGrid" onSubmit={confirmAndRun}>
-          <h2>Confirm: {pendingAction.title}</h2>
-          <label>
-            Moderation reason {pendingAction.requireReason ? "(required)" : "(optional)"}
-            <textarea
-              required={pendingAction.requireReason}
-              value={reason}
-              onChange={(e) => setReason(e.target.value)}
-              placeholder="Explain why this action is being taken…"
-            />
-          </label>
-          {pendingAction.payload.action === "reportDecision" && (
-            <label>
-              Private moderator notes (optional)
-              <textarea
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-                placeholder="Internal notes for moderators…"
-              />
-            </label>
+        <div className="adminSidebarFoot">
+          <Link href="/dashboard" className="adminFootLink">
+            User dashboard <ExternalLink size={14} />
+          </Link>
+          <Link href="/" className="adminFootLink">
+            Public catalog <ExternalLink size={14} />
+          </Link>
+          {onSignOut && (
+            <button
+              type="button"
+              className="adminFootSignOut"
+              onClick={onSignOut}
+            >
+              <LogOut size={14} /> Sign out
+            </button>
           )}
-          <div className="actions">
-            <button className="red">Confirm action</button>
+        </div>
+      </aside>
+
+      <main className="adminMain">
+        <header className="adminTopBar">
+          <div>
+            <small className="adminBreadcrumb">
+              Admin dashboard / {mod}
+            </small>
+            <h1>{mod === "Overview" ? "Admin dashboard" : mod}</h1>
+            <p className="adminSubtitle">{MODULE_META[mod]}</p>
+          </div>
+          <div className="adminTopActions">
             <button
               type="button"
-              onClick={() => {
-                setPendingAction(null);
-                setReason("");
-                setNotes("");
-              }}
+              className="adminBtn"
+              onClick={onReload}
+              title="Refresh live data"
             >
-              Cancel
+              <RefreshCw size={15} />
+              Refresh
             </button>
           </div>
-        </form>
-      )}
+        </header>
 
-      {mod === "Overview" && (
-        <section>
-          <div className="metrics">
-            <button
-              type="button"
-              onClick={() => {
-                setPetStatus("available");
-                setMod("Pet listings");
-              }}
-            >
-              <b>{c.availablePets}</b>
-              Available pets
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setPetStatus("pending");
-                setMod("Pet listings");
-              }}
-            >
-              <b>{c.pendingPets}</b>
-              Pending pet reviews
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setOrgStatus("pending");
-                setMod("Shelters & rescues");
-              }}
-            >
-              <b>{c.pendingOrgs}</b>
-              Pending shelters
-            </button>
-            <button
-              type="button"
-              onClick={() => setMod("Applications & adoptions")}
-            >
-              <b>{c.totalApplications}</b>
-              Applications
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setReportFilter("open");
-                setMod("Reports");
-              }}
-            >
-              <b>{c.openReports}</b>
-              Open reports
-            </button>
-            <button
-              type="button"
-              onClick={() => setMod("Applications & adoptions")}
-            >
-              <b>{c.completedAdoptions}</b>
-              Completed adoptions
-            </button>
-            <button
-              type="button"
-              onClick={() => setMod("Notification delivery")}
-            >
-              <b>{c.queuedEmails}</b>
-              Queued emails
-            </button>
-            <button
-              type="button"
-              onClick={() => setMod("Notification delivery")}
-            >
-              <b>{c.failedEmails}</b>
-              Failed emails
-            </button>
-          </div>
-        </section>
-      )}
-
-      {mod === "Pet listings" && (
-        <section>
-          <div className="panel actions">
-            <input
-              aria-label="Search listings"
-              placeholder="Search name, breed, owner, shelter…"
-              value={petQuery}
-              onChange={(e) => setPetQuery(e.target.value)}
-            />
-            <select
-              aria-label="Filter status"
-              value={petStatus}
-              onChange={(e) => setPetStatus(e.target.value)}
-            >
-              <option value="">All statuses</option>
-              {[
-                "draft",
-                "pending",
-                "changes_requested",
-                "available",
-                "hold",
-                "adopted",
-                "declined",
-                "suspended",
-                "archived",
-              ].map((s) => (
-                <option key={s} value={s}>
-                  {s}
-                </option>
-              ))}
-            </select>
-            <select
-              aria-label="Filter species"
-              value={petSpecies}
-              onChange={(e) => setPetSpecies(e.target.value)}
-            >
-              <option value="">All species</option>
-              {["Dog", "Cat", "Other"].map((s) => (
-                <option key={s} value={s}>
-                  {s}
-                </option>
-              ))}
-            </select>
-            <button
-              type="button"
-              onClick={() => {
-                setPetQuery("");
-                setPetStatus("");
-                setPetSpecies("");
-              }}
-            >
-              Reset
-            </button>
-          </div>
-
-          {filteredPets.length === 0 ? (
-            <p className="empty">No pet listings match these filters.</p>
-          ) : (
-            filteredPets.map((p: any) => (
-              <article className="record" key={p.id}>
-                <div className="actions">
-                  <small className="pill">{p.status}</small>
-                  {p.featured && <small className="pill">Featured</small>}
-                  {p.deadline && (
-                    <small className="pill">
-                      Deadline: {new Date(p.deadline).toLocaleDateString()}
-                    </small>
-                  )}
+        {mod === "Overview" && (
+          <div className="adminSectionStack">
+            <section className="adminKpiGrid" aria-label="Platform metrics">
+              <button
+                type="button"
+                className="adminKpiCard"
+                onClick={() => {
+                  setPetStatus("available");
+                  setMod("Pet listings");
+                }}
+              >
+                <div className="adminKpiTop">
+                  <span className="adminKpiLabel">Available pets</span>
+                  <span className="adminKpiIcon success">
+                    <PawPrint size={17} />
+                  </span>
                 </div>
-                <h3>
-                  {p.name} — {p.species} · {p.breed}
-                </h3>
-                <p>
-                  {p.city} · Owner: {p.owner_email || p.owner}
-                  {p.org_name ? ` · Shelter: ${p.org_name}` : " · Private owner"}
-                </p>
-                {p.story && <p>{p.story}</p>}
-                {p.review_notes && (
-                  <p>
-                    <strong>Review notes:</strong> {p.review_notes}
-                  </p>
-                )}
-                {p.photos?.length > 0 && (
-                  <div className="thumbs">
-                    {p.photos.map((src: string) => (
-                      <img key={src} src={src} alt={p.name} />
-                    ))}
-                  </div>
-                )}
-                <div className="actions">
-                  {["pending", "changes_requested", "declined", "suspended"].includes(
-                    p.status,
-                  ) && (
+                <strong className="adminKpiValue">{c.availablePets}</strong>
+                <span className="adminKpiHint">Live in public catalog →</span>
+              </button>
+
+              <button
+                type="button"
+                className="adminKpiCard"
+                onClick={() => {
+                  setPetStatus("pending");
+                  setMod("Pet listings");
+                }}
+              >
+                <div className="adminKpiTop">
+                  <span className="adminKpiLabel">Pending pet reviews</span>
+                  <span className="adminKpiIcon warn">
+                    <Clock size={17} />
+                  </span>
+                </div>
+                <strong className="adminKpiValue">{c.pendingPets}</strong>
+                <span className="adminKpiHint">Awaiting moderation →</span>
+              </button>
+
+              <button
+                type="button"
+                className="adminKpiCard"
+                onClick={() => {
+                  setOrgStatus("pending");
+                  setMod("Shelters & rescues");
+                }}
+              >
+                <div className="adminKpiTop">
+                  <span className="adminKpiLabel">Pending shelters</span>
+                  <span className="adminKpiIcon warn">
+                    <Building2 size={17} />
+                  </span>
+                </div>
+                <strong className="adminKpiValue">{c.pendingOrgs}</strong>
+                <span className="adminKpiHint">Verification queue →</span>
+              </button>
+
+              <button
+                type="button"
+                className="adminKpiCard"
+                onClick={() => {
+                  setReportFilter("open");
+                  setMod("Reports");
+                }}
+              >
+                <div className="adminKpiTop">
+                  <span className="adminKpiLabel">Open reports</span>
+                  <span className="adminKpiIcon danger">
+                    <AlertTriangle size={17} />
+                  </span>
+                </div>
+                <strong className="adminKpiValue">{c.openReports}</strong>
+                <span className="adminKpiHint">Needs triage →</span>
+              </button>
+
+              <button
+                type="button"
+                className="adminKpiCard"
+                onClick={() => setMod("Applications & adoptions")}
+              >
+                <div className="adminKpiTop">
+                  <span className="adminKpiLabel">Applications</span>
+                  <span className="adminKpiIcon neutral">
+                    <FileCheck2 size={17} />
+                  </span>
+                </div>
+                <strong className="adminKpiValue">{c.totalApplications}</strong>
+                <span className="adminKpiHint">Active &amp; historical →</span>
+              </button>
+
+              <button
+                type="button"
+                className="adminKpiCard"
+                onClick={() => setMod("Applications & adoptions")}
+              >
+                <div className="adminKpiTop">
+                  <span className="adminKpiLabel">Completed adoptions</span>
+                  <span className="adminKpiIcon success">
+                    <CheckCircle2 size={17} />
+                  </span>
+                </div>
+                <strong className="adminKpiValue">
+                  {c.completedAdoptions}
+                </strong>
+                <span className="adminKpiHint">Recorded handovers →</span>
+              </button>
+
+              <button
+                type="button"
+                className="adminKpiCard"
+                onClick={() => setMod("Users")}
+              >
+                <div className="adminKpiTop">
+                  <span className="adminKpiLabel">Registered accounts</span>
+                  <span className="adminKpiIcon neutral">
+                    <Users size={17} />
+                  </span>
+                </div>
+                <strong className="adminKpiValue">{c.totalUsers}</strong>
+                <span className="adminKpiHint">Manage roles &amp; access →</span>
+              </button>
+
+              <button
+                type="button"
+                className="adminKpiCard"
+                onClick={() => setMod("Notification delivery")}
+              >
+                <div className="adminKpiTop">
+                  <span className="adminKpiLabel">Email queue</span>
+                  <span
+                    className={
+                      "adminKpiIcon " + (c.failedEmails > 0 ? "danger" : "neutral")
+                    }
+                  >
+                    <Mail size={17} />
+                  </span>
+                </div>
+                <strong className="adminKpiValue">
+                  {c.queuedEmails} / {c.failedEmails}
+                </strong>
+                <span className="adminKpiHint">Queued / Failed →</span>
+              </button>
+            </section>
+
+            <div className="adminTwoCol">
+              <section className="adminCard">
+                <div className="adminCardHead">
+                  <h2>Attention required</h2>
+                  <small>Priority queues</small>
+                </div>
+                <div className="adminQueueList">
+                  <div className="adminQueueRow">
+                    <div>
+                      <strong>Pet listing approvals</strong>
+                      <p>{c.pendingPets} listing(s) waiting for review</p>
+                    </div>
                     <button
                       type="button"
-                      className="red"
-                      onClick={() =>
-                        action(
-                          { action: "listingDecision", id: p.id, decision: "approve" },
-                          `${p.name} approved and published.`,
-                        )
-                      }
+                      className="adminBtn"
+                      onClick={() => {
+                        setPetStatus("pending");
+                        setMod("Pet listings");
+                      }}
                     >
-                      Approve
+                      Review <ArrowRight size={14} />
                     </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setPendingAction({
-                        title: `Request changes for ${p.name}`,
-                        payload: {
-                          action: "listingDecision",
-                          id: p.id,
-                          decision: "request_changes",
-                        },
-                        success: "Changes requested.",
-                        requireReason: true,
-                      })
-                    }
-                  >
-                    Request changes
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setPendingAction({
-                        title: `Decline ${p.name}`,
-                        payload: {
-                          action: "listingDecision",
-                          id: p.id,
-                          decision: "decline",
-                        },
-                        success: "Listing declined.",
-                        requireReason: true,
-                      })
-                    }
-                  >
-                    Reject
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setPendingAction({
-                        title: `Suspend ${p.name}`,
-                        payload: {
-                          action: "listingDecision",
-                          id: p.id,
-                          decision: "suspend",
-                        },
-                        success: "Listing suspended.",
-                        requireReason: true,
-                      })
-                    }
-                  >
-                    Suspend
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setPendingAction({
-                        title: `Archive ${p.name}`,
-                        payload: {
-                          action: "listingDecision",
-                          id: p.id,
-                          decision: "archive",
-                        },
-                        success: "Listing archived.",
-                        requireReason: true,
-                      })
-                    }
-                  >
-                    Archive
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      action(
-                        {
-                          action: "listingDecision",
-                          id: p.id,
-                          decision: p.featured ? "unfeature" : "feature",
-                        },
-                        p.featured ? "Removed from featured." : "Marked as featured.",
-                      )
-                    }
-                  >
-                    {p.featured ? "Unfeature" : "Feature"}
-                  </button>
-                  <Link href={`/pets/${p.id}`}>View public page</Link>
+                  </div>
+                  <div className="adminQueueRow">
+                    <div>
+                      <strong>Shelter verifications</strong>
+                      <p>{c.pendingOrgs} organization(s) pending verification</p>
+                    </div>
+                    <button
+                      type="button"
+                      className="adminBtn"
+                      onClick={() => {
+                        setOrgStatus("pending");
+                        setMod("Shelters & rescues");
+                      }}
+                    >
+                      Review <ArrowRight size={14} />
+                    </button>
+                  </div>
+                  <div className="adminQueueRow">
+                    <div>
+                      <strong>Open safety reports</strong>
+                      <p>{c.openReports} unresolved report(s)</p>
+                    </div>
+                    <button
+                      type="button"
+                      className="adminBtn"
+                      onClick={() => {
+                        setReportFilter("open");
+                        setMod("Reports");
+                      }}
+                    >
+                      Triage <ArrowRight size={14} />
+                    </button>
+                  </div>
+                  <div className="adminQueueRow">
+                    <div>
+                      <strong>Happy Tails submissions</strong>
+                      <p>{c.pendingStories} story submission(s) pending</p>
+                    </div>
+                    <button
+                      type="button"
+                      className="adminBtn"
+                      onClick={() => setMod("Homepage & content")}
+                    >
+                      Review <ArrowRight size={14} />
+                    </button>
+                  </div>
                 </div>
-              </article>
-            ))
-          )}
-        </section>
-      )}
+              </section>
 
-      {mod === "Shelters & rescues" && (
-        <section>
-          <div className="panel actions">
-            <select
-              aria-label="Filter organization status"
-              value={orgStatus}
-              onChange={(e) => setOrgStatus(e.target.value)}
-            >
-              <option value="">All statuses</option>
-              {["pending", "approved", "changes_requested", "declined", "suspended"].map(
-                (s) => (
+              <section className="adminCard">
+                <div className="adminCardHead">
+                  <h2>Recent audit activity</h2>
+                  <button
+                    type="button"
+                    className="adminLinkBtn"
+                    onClick={() => setMod("Settings & audit logs")}
+                  >
+                    View all →
+                  </button>
+                </div>
+                {data.audit.length === 0 ? (
+                  <p className="adminEmpty">No administrative actions recorded yet.</p>
+                ) : (
+                  <ul className="adminTimeline">
+                    {data.audit.slice(0, 6).map((a: any) => (
+                      <li key={a.id}>
+                        <span className="adminTimelineDot" />
+                        <div>
+                          <div className="adminTimelineHead">
+                            <strong>{a.action}</strong>
+                            <time>{new Date(a.created).toLocaleString()}</time>
+                          </div>
+                          <p>
+                            {a.actor_email || "system"}
+                            {a.target_type ? ` · ${a.target_type}` : ""}
+                            {a.details ? ` — ${a.details}` : ""}
+                          </p>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+            </div>
+          </div>
+        )}
+
+        {mod === "Pet listings" && (
+          <div className="adminSectionStack">
+            <div className="adminToolbar">
+              <div className="adminSearchBox">
+                <Search size={16} />
+                <input
+                  aria-label="Search listings"
+                  placeholder="Search name, breed, owner, shelter…"
+                  value={petQuery}
+                  onChange={(e) => setPetQuery(e.target.value)}
+                />
+              </div>
+              <select
+                aria-label="Filter status"
+                value={petStatus}
+                onChange={(e) => setPetStatus(e.target.value)}
+              >
+                <option value="">All statuses</option>
+                {[
+                  "draft",
+                  "pending",
+                  "changes_requested",
+                  "available",
+                  "hold",
+                  "adopted",
+                  "declined",
+                  "suspended",
+                  "archived",
+                ].map((s) => (
                   <option key={s} value={s}>
                     {s}
                   </option>
-                ),
-              )}
-            </select>
-          </div>
-          {filteredOrgs.length === 0 ? (
-            <p className="empty">No organizations match this filter.</p>
-          ) : (
-            filteredOrgs.map((o: any) => {
-              const members = data.staff.filter((s: any) => s.org === o.id);
-              return (
-                <article className="record" key={o.id}>
-                  <small className="pill">{o.status}</small>
-                  <h3>{o.name}</h3>
-                  <p>
-                    Owner: {o.owner_email || o.owner}
-                    {o.city ? ` · ${o.city}` : ""}
-                  </p>
-                  <p>{o.description}</p>
-                  {o.review_notes && (
-                    <p>
-                      <strong>Review notes:</strong> {o.review_notes}
-                    </p>
-                  )}
-                  <p>
-                    <strong>Team ({members.length}):</strong>{" "}
-                    {members.length
-                      ? members
-                          .map((m: any) => `${m.email || m.person} (${m.role})`)
-                          .join(", ")
-                      : "Owner only"}
-                  </p>
-                  <div className="actions">
-                    {o.verification && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          download(o.verification).catch((e) => message(e.message))
-                        }
-                      >
-                        Download verification doc
-                      </button>
-                    )}
-                    {o.status !== "approved" && (
-                      <button
-                        type="button"
-                        className="red"
-                        onClick={() =>
-                          action(
-                            { action: "orgDecision", id: o.id, decision: "approve" },
-                            `${o.name} verified and approved.`,
-                          )
-                        }
-                      >
-                        Approve
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setPendingAction({
-                          title: `Request corrections for ${o.name}`,
-                          payload: {
-                            action: "orgDecision",
-                            id: o.id,
-                            decision: "request_changes",
-                          },
-                          success: "Corrections requested.",
-                          requireReason: true,
-                        })
-                      }
-                    >
-                      Request corrections
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setPendingAction({
-                          title: `Suspend ${o.name}`,
-                          payload: {
-                            action: "orgDecision",
-                            id: o.id,
-                            decision: "suspend",
-                          },
-                          success: "Organization suspended.",
-                          requireReason: true,
-                        })
-                      }
-                    >
-                      Suspend
-                    </button>
-                  </div>
-                </article>
-              );
-            })
-          )}
-        </section>
-      )}
-
-      {mod === "Users" && (
-        <section>
-          <div className="panel actions">
-            <input
-              aria-label="Search accounts"
-              placeholder="Search email, name, or role…"
-              value={userQuery}
-              onChange={(e) => setUserQuery(e.target.value)}
-            />
-          </div>
-          {filteredUsers.map((u: any) => {
-            const memberships = data.staff.filter((s: any) => s.person === u.id);
-            const ownedOrgs = data.organizations.filter((o: any) => o.owner === u.id);
-            return (
-              <article className="record" key={u.id}>
-                <div className="actions">
-                  <small className="pill">{u.role}</small>
-                  {u.suspended && <small className="pill">Suspended</small>}
-                </div>
-                <h3>
-                  {u.email} {u.display_name ? `(${u.display_name})` : ""}
-                </h3>
-                <p>
-                  Alerts: {u.email_alerts ? "On" : "Off"} · Orgs:{" "}
-                  {[
-                    ...ownedOrgs.map((o: any) => `${o.name} (owner)`),
-                    ...memberships.map((m: any) => `${m.org_name} (${m.role})`),
-                  ].join(", ") || "None"}
-                </p>
-                {isAdmin && u.id !== data.currentUser.id && (
-                  <div className="actions">
-                    <select
-                      aria-label={`Role for ${u.email}`}
-                      value={u.role}
-                      onChange={(e) =>
-                        action(
-                          { action: "userRole", id: u.id, role: e.target.value },
-                          `Role updated for ${u.email}.`,
-                        )
-                      }
-                    >
-                      <option value="user">user</option>
-                      <option value="moderator">moderator</option>
-                      <option value="admin">admin</option>
-                    </select>
-                    {u.suspended ? (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          action(
-                            { action: "userSuspend", id: u.id, suspended: false },
-                            `${u.email} restored.`,
-                          )
-                        }
-                      >
-                        Restore access
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setPendingAction({
-                            title: `Suspend ${u.email}`,
-                            payload: {
-                              action: "userSuspend",
-                              id: u.id,
-                              suspended: true,
-                            },
-                            success: `${u.email} suspended.`,
-                            requireReason: true,
-                          })
-                        }
-                      >
-                        Suspend account
-                      </button>
-                    )}
-                  </div>
-                )}
-              </article>
-            );
-          })}
-        </section>
-      )}
-
-      {mod === "Applications & adoptions" && (
-        <section>
-          <h2>Completed adoptions ({data.adoptions.length})</h2>
-          {data.adoptions.length === 0 ? (
-            <p className="empty">No completed adoptions recorded yet.</p>
-          ) : (
-            data.adoptions.map((ar: any) => (
-              <article className="record" key={ar.id}>
-                <small className="pill">Completed</small>
-                <h3>{ar.pet_name}</h3>
-                <p>
-                  Adopter: {ar.adopter_email || ar.adopter} · Caregiver:{" "}
-                  {ar.caregiver_email || ar.caregiver} · Completed:{" "}
-                  {new Date(ar.completed_at).toLocaleString()}
-                </p>
-                {ar.agreement && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      download(ar.agreement).catch((e) => message(e.message))
-                    }
-                  >
-                    Download agreement
-                  </button>
-                )}
-              </article>
-            ))
-          )}
-
-          <h2>All applications ({data.applications.length})</h2>
-          {data.applications.length === 0 ? (
-            <p className="empty">No applications yet.</p>
-          ) : (
-            data.applications.map((a: any) => {
-              const history = data.events.filter(
-                (e: any) => e.application === a.id,
-              );
-              return (
-                <article className="record" key={a.id}>
-                  <small className="pill">{a.status}</small>
-                  <h3>
-                    {a.pet_name} · Applicant: {a.applicant_email || a.person}
-                  </h3>
-                  <p>{a.message}</p>
-                  {a.meeting && (
-                    <p>
-                      Meeting: {new Date(a.meeting).toLocaleString()} · {a.details}
-                    </p>
-                  )}
-                  {history.length > 0 && (
-                    <div>
-                      <strong>Timeline:</strong>
-                      {history.map((ev: any) => (
-                        <p key={ev.id}>
-                          {ev.event} · {ev.actor_email || ev.actor_id} ·{" "}
-                          {new Date(ev.created).toLocaleString()}
-                          {ev.note ? ` — ${ev.note}` : ""}
-                        </p>
-                      ))}
-                    </div>
-                  )}
-                </article>
-              );
-            })
-          )}
-        </section>
-      )}
-
-      {mod === "Reports" && (
-        <section>
-          <div className="panel actions">
-            <select
-              aria-label="Filter reports"
-              value={reportFilter}
-              onChange={(e) => setReportFilter(e.target.value)}
-            >
-              <option value="open">Open</option>
-              <option value="resolved">Resolved</option>
-              <option value="dismissed">Dismissed</option>
-              <option value="">All</option>
-            </select>
-          </div>
-          {filteredReports.length === 0 ? (
-            <p className="empty">No reports in this queue.</p>
-          ) : (
-            filteredReports.map((r: any) => (
-              <article className="record" key={r.id}>
-                <small className="pill">{r.status}</small>
-                <h3>
-                  <Link href={`/pets/${r.pet}`}>
-                    {r.pet_name || "Reported listing"}
-                  </Link>
-                </h3>
-                <p>
-                  Reporter: {r.reporter_email || r.person} · Reason: {r.reason}
-                </p>
-                {r.notes && (
-                  <p>
-                    <strong>Moderator notes:</strong> {r.notes}
-                  </p>
-                )}
-                {r.decision_reason && (
-                  <p>
-                    <strong>Decision reason:</strong> {r.decision_reason}
-                  </p>
-                )}
-                {r.status === "open" && (
-                  <div className="actions">
-                    <button
-                      type="button"
-                      className="red"
-                      onClick={() =>
-                        setPendingAction({
-                          title: "Resolve report",
-                          payload: {
-                            action: "reportDecision",
-                            id: r.id,
-                            status: "resolved",
-                          },
-                          success: "Report resolved.",
-                          requireReason: true,
-                        })
-                      }
-                    >
-                      Resolve
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setPendingAction({
-                          title: "Dismiss report",
-                          payload: {
-                            action: "reportDecision",
-                            id: r.id,
-                            status: "dismissed",
-                          },
-                          success: "Report dismissed.",
-                          requireReason: true,
-                        })
-                      }
-                    >
-                      Dismiss
-                    </button>
-                  </div>
-                )}
-              </article>
-            ))
-          )}
-        </section>
-      )}
-
-      {mod === "Homepage & content" && (
-        <section>
-          <h2>Featured & urgent placements</h2>
-          {data.pets
-            .filter((p: any) => p.status === "available")
-            .map((p: any) => (
-              <article className="record" key={p.id}>
-                <h3>
-                  {p.name} {p.featured ? "★ Featured" : ""}
-                </h3>
-                <form
-                  className="actions"
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    const vals = formData(e.currentTarget);
-                    action(
-                      {
-                        action: "listingDecision",
-                        id: p.id,
-                        decision: "deadline",
-                        deadline: vals.deadline
-                          ? new Date(vals.deadline).toISOString()
-                          : null,
-                      },
-                      "Urgent deadline updated.",
-                    );
-                  }}
-                >
-                  <button
-                    type="button"
-                    onClick={() =>
-                      action(
-                        {
-                          action: "listingDecision",
-                          id: p.id,
-                          decision: p.featured ? "unfeature" : "feature",
-                        },
-                        p.featured ? "Unfeatured." : "Featured on homepage.",
-                      )
-                    }
-                  >
-                    {p.featured ? "Unfeature" : "Feature"}
-                  </button>
-                  <input
-                    aria-label={`Urgent deadline for ${p.name}`}
-                    type="datetime-local"
-                    name="deadline"
-                    defaultValue={
-                      p.deadline
-                        ? new Date(p.deadline).toISOString().slice(0, 16)
-                        : ""
-                    }
-                  />
-                  <button>Save deadline</button>
-                </form>
-              </article>
-            ))}
-
-          <h2>Happy Tails stories ({data.stories.length})</h2>
-          {data.stories.map((s: any) => (
-            <article className="record" key={s.id}>
-              <small className="pill">{s.status}</small>
-              <h3>{s.names}</h3>
-              <p>{s.quote}</p>
-              <div className="actions">
-                {s.status !== "published" && (
-                  <button
-                    type="button"
-                    className="red"
-                    onClick={() =>
-                      action(
-                        { action: "storyDecision", id: s.id, decision: "publish" },
-                        "Story published.",
-                      )
-                    }
-                  >
-                    Publish
-                  </button>
-                )}
-                {s.status !== "rejected" && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      action(
-                        { action: "storyDecision", id: s.id, decision: "reject" },
-                        "Story rejected.",
-                      )
-                    }
-                  >
-                    Reject
-                  </button>
-                )}
-                {isAdmin && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      action(
-                        { action: "storyDecision", id: s.id, decision: "delete" },
-                        "Story deleted.",
-                      )
-                    }
-                  >
-                    Delete
-                  </button>
-                )}
-              </div>
-            </article>
-          ))}
-
-          <h2>Newsletter subscribers ({data.subscribers.length})</h2>
-          {data.subscribers.length === 0 ? (
-            <p className="empty">No newsletter subscribers yet.</p>
-          ) : (
-            data.subscribers.map((sub: any) => (
-              <p key={sub.email}>
-                {sub.email} · {sub.unsubscribed_at ? "Unsubscribed" : "Active"} ·{" "}
-                {new Date(sub.created).toLocaleDateString()}
-              </p>
-            ))
-          )}
-        </section>
-      )}
-
-      {mod === "Notification delivery" && (
-        <section>
-          <div className="panel actions">
-            <span>
-              Queued: <strong>{c.queuedEmails}</strong> · Failed:{" "}
-              <strong>{c.failedEmails}</strong>
-            </span>
-            {isAdmin && (
+                ))}
+              </select>
+              <select
+                aria-label="Filter species"
+                value={petSpecies}
+                onChange={(e) => setPetSpecies(e.target.value)}
+              >
+                <option value="">All species</option>
+                {["Dog", "Cat", "Other"].map((s) => (
+                  <option key={s} value={s}>
+                    {s}
+                  </option>
+                ))}
+              </select>
               <button
                 type="button"
-                className="red"
-                onClick={async () => {
-                  try {
-                    const res = await fetch("/api/deliver", {
-                      method: "POST",
-                      headers: {
-                        ...(await headers()),
-                        "Content-Type": "application/json",
-                      },
-                      body: JSON.stringify({}),
-                    });
-                    const out = await res.json();
-                    if (!res.ok) throw new Error(out.error || "Delivery failed.");
-                    message(
-                      `Processed queue: ${out.sent} sent, ${out.failed} failed, ${out.skipped} skipped.`,
-                    );
-                    onReload();
-                  } catch (e: any) {
-                    message(e.message);
-                  }
+                className="adminBtn"
+                onClick={() => {
+                  setPetQuery("");
+                  setPetStatus("");
+                  setPetSpecies("");
                 }}
               >
-                Run delivery queue now
+                Reset
               </button>
+              <span className="adminCountPill">
+                {filteredPets.length} of {data.pets.length}
+              </span>
+            </div>
+
+            {filteredPets.length === 0 ? (
+              <div className="adminCard">
+                <p className="adminEmpty">No pet listings match these filters.</p>
+              </div>
+            ) : (
+              <div className="adminRecordList">
+                {filteredPets.map((p: any) => (
+                  <article className="adminCard adminListingRow" key={p.id}>
+                    <div className="adminListingMedia">
+                      {p.photos?.[0] ? (
+                        <img src={p.photos[0]} alt={p.name} />
+                      ) : (
+                        <div className="adminImgPlaceholder">
+                          <PawPrint size={24} />
+                        </div>
+                      )}
+                    </div>
+                    <div className="adminListingBody">
+                      <div className="adminRowHeader">
+                        <h3>{p.name}</h3>
+                        <span className={badgeTone(p.status)}>{p.status}</span>
+                        {p.featured && (
+                          <span className="adminBadge warn">
+                            <Star size={12} /> Featured
+                          </span>
+                        )}
+                        {p.deadline && (
+                          <span className="adminBadge danger">
+                            <Clock size={12} />{" "}
+                            {new Date(p.deadline).toLocaleDateString()}
+                          </span>
+                        )}
+                      </div>
+                      <p className="adminMetaLine">
+                        {p.species} · {p.breed} · {p.city} · Owner:{" "}
+                        <strong>{p.owner_email || p.owner}</strong>
+                        {p.org_name
+                          ? ` · Shelter: ${p.org_name}`
+                          : " · Private owner"}
+                      </p>
+                      {p.story && <p className="adminExcerpt">{p.story}</p>}
+                      {p.review_notes && (
+                        <div className="adminNoteBox">
+                          <strong>Moderation note:</strong> {p.review_notes}
+                        </div>
+                      )}
+                      <div className="adminActionBar">
+                        {[
+                          "pending",
+                          "changes_requested",
+                          "declined",
+                          "suspended",
+                        ].includes(p.status) && (
+                          <button
+                            type="button"
+                            className="adminBtn primary"
+                            onClick={() =>
+                              action(
+                                {
+                                  action: "listingDecision",
+                                  id: p.id,
+                                  decision: "approve",
+                                },
+                                `${p.name} approved and published.`,
+                              )
+                            }
+                          >
+                            Approve &amp; Publish
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="adminBtn"
+                          onClick={() =>
+                            setPendingAction({
+                              title: `Request changes for ${p.name}`,
+                              subtitle:
+                                "The caregiver will be notified and can edit and resubmit.",
+                              payload: {
+                                action: "listingDecision",
+                                id: p.id,
+                                decision: "request_changes",
+                              },
+                              success: "Changes requested.",
+                              requireReason: true,
+                            })
+                          }
+                        >
+                          Request changes
+                        </button>
+                        <button
+                          type="button"
+                          className="adminBtn"
+                          onClick={() =>
+                            setPendingAction({
+                              title: `Reject ${p.name}`,
+                              subtitle:
+                                "Declines the listing and records the reason in the audit log.",
+                              payload: {
+                                action: "listingDecision",
+                                id: p.id,
+                                decision: "decline",
+                              },
+                              success: "Listing declined.",
+                              requireReason: true,
+                            })
+                          }
+                        >
+                          Reject
+                        </button>
+                        <button
+                          type="button"
+                          className="adminBtn danger"
+                          onClick={() =>
+                            setPendingAction({
+                              title: `Suspend ${p.name}`,
+                              subtitle:
+                                "Immediately removes this listing from public visibility.",
+                              payload: {
+                                action: "listingDecision",
+                                id: p.id,
+                                decision: "suspend",
+                              },
+                              success: "Listing suspended.",
+                              requireReason: true,
+                            })
+                          }
+                        >
+                          Suspend
+                        </button>
+                        <button
+                          type="button"
+                          className="adminBtn"
+                          onClick={() =>
+                            setPendingAction({
+                              title: `Archive ${p.name}`,
+                              payload: {
+                                action: "listingDecision",
+                                id: p.id,
+                                decision: "archive",
+                              },
+                              success: "Listing archived.",
+                              requireReason: true,
+                            })
+                          }
+                        >
+                          Archive
+                        </button>
+                        <button
+                          type="button"
+                          className="adminBtn"
+                          onClick={() =>
+                            action(
+                              {
+                                action: "listingDecision",
+                                id: p.id,
+                                decision: p.featured ? "unfeature" : "feature",
+                              },
+                              p.featured
+                                ? "Removed from featured."
+                                : "Marked as featured.",
+                            )
+                          }
+                        >
+                          <Star size={14} />
+                          {p.featured ? "Unfeature" : "Feature"}
+                        </button>
+                        <Link
+                          className="adminLinkBtn"
+                          href={`/pets/${p.id}`}
+                        >
+                          Preview <ExternalLink size={13} />
+                        </Link>
+                      </div>
+                    </div>
+                  </article>
+                ))}
+              </div>
             )}
           </div>
-          {data.outbox.length === 0 ? (
-            <p className="empty">No email jobs queued yet.</p>
-          ) : (
-            data.outbox.map((job: any) => (
-              <article className="record" key={job.id}>
-                <small className="pill">{job.status}</small>
-                <h3>
-                  {job.event} → {job.recipient}
-                </h3>
-                <p>
-                  Attempts: {job.attempts} · Created:{" "}
-                  {new Date(job.created).toLocaleString()}
-                  {job.sent ? ` · Sent: ${new Date(job.sent).toLocaleString()}` : ""}
+        )}
+
+        {mod === "Shelters & rescues" && (
+          <div className="adminSectionStack">
+            <div className="adminToolbar">
+              <select
+                aria-label="Filter organization status"
+                value={orgStatus}
+                onChange={(e) => setOrgStatus(e.target.value)}
+              >
+                <option value="">All statuses</option>
+                {[
+                  "pending",
+                  "approved",
+                  "changes_requested",
+                  "declined",
+                  "suspended",
+                ].map((s) => (
+                  <option key={s} value={s}>
+                    {s}
+                  </option>
+                ))}
+              </select>
+              <span className="adminCountPill">
+                {filteredOrgs.length} organization(s)
+              </span>
+            </div>
+
+            {filteredOrgs.length === 0 ? (
+              <div className="adminCard">
+                <p className="adminEmpty">
+                  No organizations match this filter.
                 </p>
-                {job.last_error && <p>Error: {job.last_error}</p>}
-                {isAdmin && job.status === "failed" && (
+              </div>
+            ) : (
+              <div className="adminRecordList">
+                {filteredOrgs.map((o: any) => {
+                  const members = data.staff.filter((s: any) => s.org === o.id);
+                  return (
+                    <article className="adminCard" key={o.id}>
+                      <div className="adminRowHeader">
+                        <h3>{o.name}</h3>
+                        <span className={badgeTone(o.status)}>{o.status}</span>
+                      </div>
+                      <p className="adminMetaLine">
+                        Owner: <strong>{o.owner_email || o.owner}</strong>
+                        {o.city ? ` · ${o.city}` : ""}
+                        {o.website ? ` · ${o.website}` : ""}
+                      </p>
+                      <p className="adminExcerpt">{o.description}</p>
+                      {o.review_notes && (
+                        <div className="adminNoteBox">
+                          <strong>Review notes:</strong> {o.review_notes}
+                        </div>
+                      )}
+                      <div className="adminChips">
+                        <span className="adminChipLabel">
+                          Team ({members.length}):
+                        </span>
+                        {members.length === 0 ? (
+                          <span className="adminChip">Owner only</span>
+                        ) : (
+                          members.map((m: any) => (
+                            <span className="adminChip" key={m.person}>
+                              {m.email || m.person} ({m.role})
+                            </span>
+                          ))
+                        )}
+                      </div>
+                      <div className="adminActionBar">
+                        {o.verification && (
+                          <button
+                            type="button"
+                            className="adminBtn"
+                            onClick={() =>
+                              download(o.verification).catch((e) =>
+                                message(e.message),
+                              )
+                            }
+                          >
+                            <Download size={14} /> Verification doc
+                          </button>
+                        )}
+                        {o.status !== "approved" && (
+                          <button
+                            type="button"
+                            className="adminBtn primary"
+                            onClick={() =>
+                              action(
+                                {
+                                  action: "orgDecision",
+                                  id: o.id,
+                                  decision: "approve",
+                                },
+                                `${o.name} verified and approved.`,
+                              )
+                            }
+                          >
+                            Verify &amp; Approve
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="adminBtn"
+                          onClick={() =>
+                            setPendingAction({
+                              title: `Request corrections for ${o.name}`,
+                              payload: {
+                                action: "orgDecision",
+                                id: o.id,
+                                decision: "request_changes",
+                              },
+                              success: "Corrections requested.",
+                              requireReason: true,
+                            })
+                          }
+                        >
+                          Request corrections
+                        </button>
+                        <button
+                          type="button"
+                          className="adminBtn danger"
+                          onClick={() =>
+                            setPendingAction({
+                              title: `Suspend ${o.name}`,
+                              payload: {
+                                action: "orgDecision",
+                                id: o.id,
+                                decision: "suspend",
+                              },
+                              success: "Organization suspended.",
+                              requireReason: true,
+                            })
+                          }
+                        >
+                          Suspend
+                        </button>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
+        {mod === "Users" && (
+          <div className="adminSectionStack">
+            <div className="adminToolbar">
+              <div className="adminSearchBox">
+                <Search size={16} />
+                <input
+                  aria-label="Search accounts"
+                  placeholder="Search email, name, or role…"
+                  value={userQuery}
+                  onChange={(e) => setUserQuery(e.target.value)}
+                />
+              </div>
+              <span className="adminCountPill">
+                {filteredUsers.length} account(s)
+              </span>
+            </div>
+
+            <div className="adminCard adminTableWrap">
+              <table className="adminTable">
+                <thead>
+                  <tr>
+                    <th>Account</th>
+                    <th>Role</th>
+                    <th>Organizations</th>
+                    <th>Alerts</th>
+                    <th>Status</th>
+                    {isAdmin && <th>Actions</th>}
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredUsers.map((u: any) => {
+                    const memberships = data.staff.filter(
+                      (s: any) => s.person === u.id,
+                    );
+                    const ownedOrgs = data.organizations.filter(
+                      (o: any) => o.owner === u.id,
+                    );
+                    const orgList = [
+                      ...ownedOrgs.map((o: any) => `${o.name} (owner)`),
+                      ...memberships.map((m: any) => `${m.org_name} (${m.role})`),
+                    ];
+                    return (
+                      <tr key={u.id}>
+                        <td>
+                          <strong>{u.email}</strong>
+                          {u.display_name && (
+                            <div className="adminSubCell">{u.display_name}</div>
+                          )}
+                        </td>
+                        <td>
+                          <span className={badgeTone(u.role)}>{u.role}</span>
+                        </td>
+                        <td>
+                          {orgList.length ? orgList.join(", ") : "—"}
+                        </td>
+                        <td>{u.email_alerts ? "Enabled" : "Muted"}</td>
+                        <td>
+                          <span
+                            className={badgeTone(
+                              u.suspended ? "suspended" : "active",
+                            )}
+                          >
+                            {u.suspended ? "Suspended" : "Active"}
+                          </span>
+                        </td>
+                        {isAdmin && (
+                          <td>
+                            {u.id === data.currentUser.id ? (
+                              <span className="adminSubCell">Current user</span>
+                            ) : (
+                              <div className="adminInlineControls">
+                                <select
+                                  aria-label={`Role for ${u.email}`}
+                                  value={u.role}
+                                  onChange={(e) =>
+                                    action(
+                                      {
+                                        action: "userRole",
+                                        id: u.id,
+                                        role: e.target.value,
+                                      },
+                                      `Role updated for ${u.email}.`,
+                                    )
+                                  }
+                                >
+                                  <option value="user">user</option>
+                                  <option value="moderator">moderator</option>
+                                  <option value="admin">admin</option>
+                                </select>
+                                {u.suspended ? (
+                                  <button
+                                    type="button"
+                                    className="adminBtn"
+                                    onClick={() =>
+                                      action(
+                                        {
+                                          action: "userSuspend",
+                                          id: u.id,
+                                          suspended: false,
+                                        },
+                                        `${u.email} restored.`,
+                                      )
+                                    }
+                                  >
+                                    Restore
+                                  </button>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    className="adminBtn danger"
+                                    onClick={() =>
+                                      setPendingAction({
+                                        title: `Suspend ${u.email}`,
+                                        subtitle:
+                                          "Suspending prevents sign-in mutations across the platform.",
+                                        payload: {
+                                          action: "userSuspend",
+                                          id: u.id,
+                                          suspended: true,
+                                        },
+                                        success: `${u.email} suspended.`,
+                                        requireReason: true,
+                                      })
+                                    }
+                                  >
+                                    Suspend
+                                  </button>
+                                )}
+                              </div>
+                            )}
+                          </td>
+                        )}
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {mod === "Applications & adoptions" && (
+          <div className="adminSectionStack">
+            <section className="adminCard adminTableWrap">
+              <div className="adminCardHead">
+                <h2>Completed adoptions ({data.adoptions.length})</h2>
+                <small>Verified handover records</small>
+              </div>
+              {data.adoptions.length === 0 ? (
+                <p className="adminEmpty">
+                  No completed adoptions recorded yet.
+                </p>
+              ) : (
+                <table className="adminTable">
+                  <thead>
+                    <tr>
+                      <th>Pet</th>
+                      <th>Adopter</th>
+                      <th>Caregiver</th>
+                      <th>Completed</th>
+                      <th>Agreement</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {data.adoptions.map((ar: any) => (
+                      <tr key={ar.id}>
+                        <td>
+                          <strong>{ar.pet_name}</strong>
+                        </td>
+                        <td>{ar.adopter_email || ar.adopter}</td>
+                        <td>{ar.caregiver_email || ar.caregiver}</td>
+                        <td>{new Date(ar.completed_at).toLocaleString()}</td>
+                        <td>
+                          {ar.agreement ? (
+                            <button
+                              type="button"
+                              className="adminBtn"
+                              onClick={() =>
+                                download(ar.agreement).catch((e) =>
+                                  message(e.message),
+                                )
+                              }
+                            >
+                              <FileText size={14} /> Download
+                            </button>
+                          ) : (
+                            "—"
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </section>
+
+            <section className="adminCard">
+              <div className="adminCardHead">
+                <h2>Application pipeline ({data.applications.length})</h2>
+                <small>Status history &amp; meetings</small>
+              </div>
+              {data.applications.length === 0 ? (
+                <p className="adminEmpty">No applications submitted yet.</p>
+              ) : (
+                <div className="adminRecordList">
+                  {data.applications.map((a: any) => {
+                    const history = data.events.filter(
+                      (e: any) => e.application === a.id,
+                    );
+                    return (
+                      <article className="adminSubCard" key={a.id}>
+                        <div className="adminRowHeader">
+                          <h3>{a.pet_name}</h3>
+                          <span className={badgeTone(a.status)}>
+                            {a.status}
+                          </span>
+                        </div>
+                        <p className="adminMetaLine">
+                          Applicant: <strong>{a.applicant_email || a.person}</strong>{" "}
+                          · Caregiver: {a.caregiver_email || "—"}
+                        </p>
+                        <p className="adminExcerpt">{a.message}</p>
+                        {a.meeting && (
+                          <div className="adminNoteBox">
+                            <strong>Meeting:</strong>{" "}
+                            {new Date(a.meeting).toLocaleString()} · {a.details}
+                          </div>
+                        )}
+                        {history.length > 0 && (
+                          <ul className="adminTimeline compact">
+                            {history.map((ev: any) => (
+                              <li key={ev.id}>
+                                <span className="adminTimelineDot" />
+                                <div>
+                                  <div className="adminTimelineHead">
+                                    <strong>{ev.event}</strong>
+                                    <time>
+                                      {new Date(ev.created).toLocaleString()}
+                                    </time>
+                                  </div>
+                                  <p>
+                                    {ev.actor_email || ev.actor_id}
+                                    {ev.note ? ` — ${ev.note}` : ""}
+                                  </p>
+                                </div>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </article>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+          </div>
+        )}
+
+        {mod === "Reports" && (
+          <div className="adminSectionStack">
+            <div className="adminToolbar">
+              <div className="adminSegTabs">
+                {[
+                  ["open", "Open"],
+                  ["resolved", "Resolved"],
+                  ["dismissed", "Dismissed"],
+                  ["", "All"],
+                ].map(([val, label]) => (
                   <button
+                    key={label}
                     type="button"
-                    onClick={() =>
-                      action(
-                        { action: "retryEmail", id: job.id },
-                        "Email job re-queued for retry.",
-                      )
+                    className={
+                      "adminSegBtn " + (reportFilter === val ? "active" : "")
+                    }
+                    onClick={() => setReportFilter(val)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <span className="adminCountPill">
+                {filteredReports.length} report(s)
+              </span>
+            </div>
+
+            {filteredReports.length === 0 ? (
+              <div className="adminCard">
+                <p className="adminEmpty">No reports in this queue.</p>
+              </div>
+            ) : (
+              <div className="adminRecordList">
+                {filteredReports.map((r: any) => (
+                  <article className="adminCard" key={r.id}>
+                    <div className="adminRowHeader">
+                      <h3>
+                        <Link href={`/pets/${r.pet}`}>
+                          {r.pet_name || "Reported listing"}
+                        </Link>
+                      </h3>
+                      <span className={badgeTone(r.status)}>{r.status}</span>
+                    </div>
+                    <p className="adminMetaLine">
+                      Reporter: <strong>{r.reporter_email || r.person}</strong> ·{" "}
+                      {new Date(r.created).toLocaleString()}
+                    </p>
+                    <p className="adminExcerpt">{r.reason}</p>
+                    {r.notes && (
+                      <div className="adminNoteBox">
+                        <strong>Private moderator notes:</strong> {r.notes}
+                      </div>
+                    )}
+                    {r.decision_reason && (
+                      <div className="adminNoteBox">
+                        <strong>Decision reason:</strong> {r.decision_reason}
+                      </div>
+                    )}
+                    {r.status === "open" && (
+                      <div className="adminActionBar">
+                        <button
+                          type="button"
+                          className="adminBtn primary"
+                          onClick={() =>
+                            setPendingAction({
+                              title: "Resolve report",
+                              subtitle:
+                                "Document the resolution reason and optional private notes.",
+                              payload: {
+                                action: "reportDecision",
+                                id: r.id,
+                                status: "resolved",
+                              },
+                              success: "Report resolved.",
+                              requireReason: true,
+                            })
+                          }
+                        >
+                          Resolve
+                        </button>
+                        <button
+                          type="button"
+                          className="adminBtn"
+                          onClick={() =>
+                            setPendingAction({
+                              title: "Dismiss report",
+                              payload: {
+                                action: "reportDecision",
+                                id: r.id,
+                                status: "dismissed",
+                              },
+                              success: "Report dismissed.",
+                              requireReason: true,
+                            })
+                          }
+                        >
+                          Dismiss
+                        </button>
+                      </div>
+                    )}
+                  </article>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {mod === "Homepage & content" && (
+          <div className="adminSectionStack">
+            <section className="adminCard adminTableWrap">
+              <div className="adminCardHead">
+                <h2>Featured &amp; urgent placements</h2>
+                <small>Only verified future deadlines display countdowns</small>
+              </div>
+              <table className="adminTable">
+                <thead>
+                  <tr>
+                    <th>Pet</th>
+                    <th>Featured</th>
+                    <th>Urgent deadline</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.pets
+                    .filter((p: any) => p.status === "available")
+                    .map((p: any) => (
+                      <tr key={p.id}>
+                        <td>
+                          <strong>{p.name}</strong>
+                          <div className="adminSubCell">
+                            {p.species} · {p.city}
+                          </div>
+                        </td>
+                        <td>
+                          <button
+                            type="button"
+                            className={
+                              "adminBtn " + (p.featured ? "primary" : "")
+                            }
+                            onClick={() =>
+                              action(
+                                {
+                                  action: "listingDecision",
+                                  id: p.id,
+                                  decision: p.featured
+                                    ? "unfeature"
+                                    : "feature",
+                                },
+                                p.featured
+                                  ? "Unfeatured."
+                                  : "Featured on homepage.",
+                              )
+                            }
+                          >
+                            <Star size={14} />
+                            {p.featured ? "Featured" : "Feature"}
+                          </button>
+                        </td>
+                        <td>
+                          <form
+                            className="adminInlineControls"
+                            onSubmit={(e) => {
+                              e.preventDefault();
+                              const vals = formData(e.currentTarget);
+                              action(
+                                {
+                                  action: "listingDecision",
+                                  id: p.id,
+                                  decision: "deadline",
+                                  deadline: vals.deadline
+                                    ? new Date(vals.deadline).toISOString()
+                                    : null,
+                                },
+                                "Urgent deadline updated.",
+                              );
+                            }}
+                          >
+                            <input
+                              aria-label={`Urgent deadline for ${p.name}`}
+                              type="datetime-local"
+                              name="deadline"
+                              defaultValue={
+                                p.deadline
+                                  ? new Date(p.deadline)
+                                      .toISOString()
+                                      .slice(0, 16)
+                                  : ""
+                              }
+                            />
+                            <button className="adminBtn">Save</button>
+                          </form>
+                        </td>
+                      </tr>
+                    ))}
+                </tbody>
+              </table>
+            </section>
+
+            <div className="adminTwoCol">
+              <section className="adminCard">
+                <div className="adminCardHead">
+                  <h2>Happy Tails stories ({data.stories.length})</h2>
+                  <small>Community submissions</small>
+                </div>
+                <div className="adminRecordList">
+                  {data.stories.map((s: any) => (
+                    <article className="adminSubCard" key={s.id}>
+                      <div className="adminRowHeader">
+                        <h3>{s.names}</h3>
+                        <span className={badgeTone(s.status)}>{s.status}</span>
+                      </div>
+                      <p className="adminExcerpt">{s.quote}</p>
+                      <div className="adminActionBar">
+                        {s.status !== "published" && (
+                          <button
+                            type="button"
+                            className="adminBtn primary"
+                            onClick={() =>
+                              action(
+                                {
+                                  action: "storyDecision",
+                                  id: s.id,
+                                  decision: "publish",
+                                },
+                                "Story published.",
+                              )
+                            }
+                          >
+                            Publish
+                          </button>
+                        )}
+                        {s.status !== "rejected" && (
+                          <button
+                            type="button"
+                            className="adminBtn"
+                            onClick={() =>
+                              action(
+                                {
+                                  action: "storyDecision",
+                                  id: s.id,
+                                  decision: "reject",
+                                },
+                                "Story rejected.",
+                              )
+                            }
+                          >
+                            Reject
+                          </button>
+                        )}
+                        {isAdmin && (
+                          <button
+                            type="button"
+                            className="adminBtn danger"
+                            onClick={() =>
+                              action(
+                                {
+                                  action: "storyDecision",
+                                  id: s.id,
+                                  decision: "delete",
+                                },
+                                "Story deleted.",
+                              )
+                            }
+                          >
+                            Delete
+                          </button>
+                        )}
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              </section>
+
+              <section className="adminCard adminTableWrap">
+                <div className="adminCardHead">
+                  <h2>Newsletter subscribers ({data.subscribers.length})</h2>
+                  <small>Independent of search alerts</small>
+                </div>
+                {data.subscribers.length === 0 ? (
+                  <p className="adminEmpty">No newsletter subscribers yet.</p>
+                ) : (
+                  <table className="adminTable">
+                    <thead>
+                      <tr>
+                        <th>Email</th>
+                        <th>Status</th>
+                        <th>Subscribed</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {data.subscribers.map((sub: any) => (
+                        <tr key={sub.email}>
+                          <td>{sub.email}</td>
+                          <td>
+                            <span
+                              className={badgeTone(
+                                sub.unsubscribed_at ? "archived" : "active",
+                              )}
+                            >
+                              {sub.unsubscribed_at ? "Unsubscribed" : "Active"}
+                            </span>
+                          </td>
+                          <td>
+                            {new Date(sub.created).toLocaleDateString()}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+              </section>
+            </div>
+          </div>
+        )}
+
+        {mod === "Notification delivery" && (
+          <div className="adminSectionStack">
+            <div className="adminToolbar">
+              <div className="adminQueueMetrics">
+                <span className="adminBadge warn">
+                  Queued: {c.queuedEmails}
+                </span>
+                <span className="adminBadge danger">
+                  Failed: {c.failedEmails}
+                </span>
+              </div>
+              {isAdmin && (
+                <button
+                  type="button"
+                  className="adminBtn primary"
+                  disabled={delivering}
+                  onClick={runDeliveryQueue}
+                >
+                  <Send size={14} />
+                  {delivering ? "Processing…" : "Run delivery queue now"}
+                </button>
+              )}
+            </div>
+
+            <div className="adminCard adminTableWrap">
+              {data.outbox.length === 0 ? (
+                <p className="adminEmpty">No email jobs queued yet.</p>
+              ) : (
+                <table className="adminTable">
+                  <thead>
+                    <tr>
+                      <th>Event</th>
+                      <th>Recipient</th>
+                      <th>Status</th>
+                      <th>Attempts</th>
+                      <th>Details</th>
+                      {isAdmin && <th>Action</th>}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {data.outbox.map((job: any) => (
+                      <tr key={job.id}>
+                        <td>
+                          <strong>{job.event}</strong>
+                        </td>
+                        <td>{job.recipient}</td>
+                        <td>
+                          <span className={badgeTone(job.status)}>
+                            {job.status}
+                          </span>
+                        </td>
+                        <td>{job.attempts}</td>
+                        <td>
+                          <div className="adminSubCell">
+                            {job.sent
+                              ? `Sent ${new Date(job.sent).toLocaleString()}`
+                              : `Queued ${new Date(job.created).toLocaleString()}`}
+                          </div>
+                          {job.last_error && (
+                            <div className="adminErrorText">
+                              {job.last_error}
+                            </div>
+                          )}
+                        </td>
+                        {isAdmin && (
+                          <td>
+                            {job.status === "failed" ? (
+                              <button
+                                type="button"
+                                className="adminBtn"
+                                onClick={() =>
+                                  action(
+                                    { action: "retryEmail", id: job.id },
+                                    "Email job re-queued for retry.",
+                                  )
+                                }
+                              >
+                                <RotateCcw size={13} /> Retry
+                              </button>
+                            ) : (
+                              "—"
+                            )}
+                          </td>
+                        )}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
+          </div>
+        )}
+
+        {mod === "Settings & audit logs" && (
+          <div className="adminSectionStack">
+            {isAdmin && (
+              <form
+                className="adminCard formGrid two"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const vals = formData(e.currentTarget);
+                  action(
+                    { action: "siteSettings", ...vals },
+                    "Site settings saved.",
+                  );
+                }}
+              >
+                <div className="adminCardHead full">
+                  <h2>Public site settings</h2>
+                  <small>Changes are recorded in the audit log</small>
+                </div>
+                <label>
+                  Site name
+                  <input
+                    name="site_name"
+                    defaultValue={data.settings.site_name || "Adopt Don’t Shop"}
+                  />
+                </label>
+                <label>
+                  Shop to Support URL (optional)
+                  <input
+                    name="shop_url"
+                    type="url"
+                    placeholder="https://…"
+                    defaultValue={data.settings.shop_url || ""}
+                  />
+                </label>
+                <label>
+                  Support email
+                  <input
+                    name="support_email"
+                    type="email"
+                    defaultValue={data.settings.support_email || ""}
+                  />
+                </label>
+                <label>
+                  Show urgent banner
+                  <select
+                    name="urgent_banner_enabled"
+                    defaultValue={
+                      data.settings.urgent_banner_enabled || "true"
                     }
                   >
-                    Retry delivery
-                  </button>
-                )}
-              </article>
-            ))
-          )}
-        </section>
-      )}
+                    <option value="true">Enabled</option>
+                    <option value="false">Hidden</option>
+                  </select>
+                </label>
+                <div className="full">
+                  <button className="adminBtn primary">Save settings</button>
+                </div>
+              </form>
+            )}
 
-      {mod === "Settings & audit logs" && (
-        <section>
-          {isAdmin && (
-            <form
-              className="panel formGrid"
-              onSubmit={(e) => {
-                e.preventDefault();
-                const vals = formData(e.currentTarget);
-                action(
-                  { action: "siteSettings", ...vals },
-                  "Site settings saved.",
-                );
-              }}
-            >
-              <h2>Public site settings</h2>
-              <label>
-                Site name
-                <input
-                  name="site_name"
-                  defaultValue={data.settings.site_name || "Adopt Don’t Shop"}
-                />
-              </label>
-              <label>
-                Shop to Support URL (optional)
-                <input
-                  name="shop_url"
-                  type="url"
-                  placeholder="https://…"
-                  defaultValue={data.settings.shop_url || ""}
-                />
-              </label>
-              <label>
-                Support email
-                <input
-                  name="support_email"
-                  type="email"
-                  defaultValue={data.settings.support_email || ""}
-                />
-              </label>
-              <label>
-                Show urgent banner
-                <select
-                  name="urgent_banner_enabled"
-                  defaultValue={data.settings.urgent_banner_enabled || "true"}
-                >
-                  <option value="true">Enabled</option>
-                  <option value="false">Hidden</option>
-                </select>
-              </label>
-              <button className="red">Save settings</button>
-            </form>
-          )}
-
-          <h2>Audit log ({filteredAudit.length})</h2>
-          <div className="panel actions">
-            <input
-              aria-label="Filter audit logs"
-              placeholder="Filter by actor, action, target, or details…"
-              value={auditQuery}
-              onChange={(e) => setAuditQuery(e.target.value)}
-            />
+            <section className="adminCard adminTableWrap">
+              <div className="adminCardHead">
+                <h2>Audit log ({filteredAudit.length})</h2>
+                <div className="adminSearchBox compact">
+                  <Search size={15} />
+                  <input
+                    aria-label="Filter audit logs"
+                    placeholder="Filter actor, action, target, details…"
+                    value={auditQuery}
+                    onChange={(e) => setAuditQuery(e.target.value)}
+                  />
+                </div>
+              </div>
+              {filteredAudit.length === 0 ? (
+                <p className="adminEmpty">
+                  No audit records match this filter.
+                </p>
+              ) : (
+                <table className="adminTable">
+                  <thead>
+                    <tr>
+                      <th>Time</th>
+                      <th>Actor</th>
+                      <th>Action</th>
+                      <th>Target</th>
+                      <th>Details</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredAudit.map((a: any) => (
+                      <tr key={a.id}>
+                        <td className="adminNoWrap">
+                          {new Date(a.created).toLocaleString()}
+                        </td>
+                        <td>{a.actor_email || a.actor_id || "system"}</td>
+                        <td>
+                          <strong>{a.action}</strong>
+                        </td>
+                        <td>
+                          {a.target_type && (
+                            <span className="adminBadge neutral">
+                              {a.target_type}
+                            </span>
+                          )}{" "}
+                          <code className="adminMono">
+                            {String(a.record || "").slice(0, 8)}
+                          </code>
+                        </td>
+                        <td>{a.details || "—"}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </section>
           </div>
-          {filteredAudit.length === 0 ? (
-            <p className="empty">No audit records match this filter.</p>
-          ) : (
-            filteredAudit.map((a: any) => (
-              <p key={a.id}>
-                <strong>{a.action}</strong> ·{" "}
-                {a.actor_email || a.actor_id || "system"} ·{" "}
-                {a.target_type ? `[${a.target_type}] ` : ""}
-                {a.record}
-                {a.details ? ` · ${a.details}` : ""} ·{" "}
-                {new Date(a.created).toLocaleString()}
-              </p>
-            ))
-          )}
-        </section>
+        )}
+      </main>
+
+      {pendingAction && (
+        <div
+          className="adminModalBackdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="admin-modal-title"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) {
+              setPendingAction(null);
+              setReason("");
+              setNotes("");
+            }
+          }}
+        >
+          <form className="adminModal formGrid" onSubmit={confirmAndRun}>
+            <div className="adminModalHead">
+              <div>
+                <h2 id="admin-modal-title">{pendingAction.title}</h2>
+                {pendingAction.subtitle && <p>{pendingAction.subtitle}</p>}
+              </div>
+              <button
+                type="button"
+                className="adminIconBtn"
+                aria-label="Close modal"
+                onClick={() => {
+                  setPendingAction(null);
+                  setReason("");
+                  setNotes("");
+                }}
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <label>
+              Moderation reason{" "}
+              {pendingAction.requireReason ? "(required)" : "(optional)"}
+              <textarea
+                required={pendingAction.requireReason}
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+                placeholder="Explain why this action is being taken…"
+              />
+            </label>
+            {pendingAction.payload.action === "reportDecision" && (
+              <label>
+                Private moderator notes (optional)
+                <textarea
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  placeholder="Internal notes visible only to moderators…"
+                />
+              </label>
+            )}
+            <div className="adminModalFoot">
+              <button
+                type="button"
+                className="adminBtn"
+                onClick={() => {
+                  setPendingAction(null);
+                  setReason("");
+                  setNotes("");
+                }}
+              >
+                Cancel
+              </button>
+              <button className="adminBtn primary">Confirm action</button>
+            </div>
+          </form>
+        </div>
       )}
-    </main>
+    </div>
   );
 }
