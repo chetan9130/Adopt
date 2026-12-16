@@ -302,3 +302,148 @@ test("browser smoke test: separate admin login and admin dashboard modules", asy
     page.getByRole("heading", { name: "Public site settings" }),
   ).toBeVisible();
 });
+
+test("sign-off regressions: private doc suspension, moderator revocation, independent search_alerts, admin logout", async ({
+  request,
+}) => {
+  const send = async (body: Record<string, unknown>, expectedOk = true) => {
+    const r = await request.post("/api/platform", { data: body });
+    const v = await r.json();
+    expect(r.ok(), JSON.stringify(v)).toBe(expectedOk);
+    return { status: r.status(), body: v };
+  };
+  const login = (role: number) => send({ action: "demo", role });
+
+  // 1. Private document access: moderator allowed, unrelated user denied, suspended owner denied
+  await login(2);
+  const up = await request.post("/api/upload", {
+    multipart: {
+      private: "true",
+      file: {
+        name: "signoff-doc.pdf",
+        mimeType: "application/pdf",
+        buffer: Buffer.from("%PDF-1.4\nSignoff verification"),
+      },
+    },
+  });
+  expect(up.ok()).toBeTruthy();
+  const { url: docKey } = await up.json();
+  await send({
+    action: "organization",
+    name: "Signoff Shelter",
+    description: "Verification test shelter",
+    verification: docKey,
+  });
+
+  // Guest denied (403)
+  await login(0);
+  expect((await request.get("/api/document?key=" + docKey)).status()).toBe(403);
+
+  // Unrelated shelter denied (403)
+  await login(3);
+  expect((await request.get("/api/document?key=" + docKey)).status()).toBe(403);
+
+  // Moderator allowed (200) with no-store header
+  await login(5);
+  const modDoc = await request.get("/api/document?key=" + docKey);
+  expect(modDoc.ok()).toBeTruthy();
+  expect(modDoc.headers()["cache-control"]).toContain("no-store");
+
+  // Suspend owner while active -> owner can no longer download their own private doc
+  await login(4);
+  await send({
+    action: "userSuspend",
+    id: "00000000-0000-4000-8000-000000000002",
+    suspended: true,
+    reason: "Sign-off suspension test",
+  });
+  await login(2);
+  expect((await request.get("/api/document?key=" + docKey)).status()).toBe(403);
+
+  // Restore owner
+  await login(4);
+  await send({
+    action: "userSuspend",
+    id: "00000000-0000-4000-8000-000000000002",
+    suspended: false,
+  });
+
+  // 2. Revoking moderator role immediately blocks admin access
+  await send({
+    action: "userRole",
+    id: "00000000-0000-4000-8000-000000000005",
+    role: "user",
+  });
+  await login(5);
+  expect((await request.get("/api/platform?view=admin")).status()).toBe(403);
+  expect((await request.get("/api/document?key=" + docKey)).status()).toBe(403);
+  // Restore moderator role
+  await login(4);
+  await send({
+    action: "userRole",
+    id: "00000000-0000-4000-8000-000000000005",
+    role: "moderator",
+  });
+
+  // 3. Independent search_alerts (off) vs transactional email_alerts (on)
+  await login(1);
+  await send({
+    action: "profile",
+    display_name: "Adopter Pref Test",
+    email_alerts: true,
+    search_alerts: false,
+  });
+  await send({
+    action: "saveSearch",
+    filters: { species: "Dog" },
+    enabled: true,
+  });
+  await login(2);
+  await send({
+    action: "listing",
+    name: "PrefDog",
+    species: "Dog",
+    breed: "Beagle",
+    city: "Austin, TX",
+    postal: "78701",
+    months: 18,
+    sex: "Male",
+    size: "Medium",
+    story: "Friendly beagle",
+    photos: ["/media/buddy.webp"],
+    submit: true,
+  });
+  const prefPetId = (
+    await (await request.get("/api/platform?view=dashboard")).json()
+  ).pets.find((p: any) => p.name === "PrefDog").id;
+  await login(4);
+  await send({ action: "listingDecision", id: prefPetId, decision: "approve" });
+  const adminOutbox = (
+    await (await request.get("/api/platform?view=admin")).json()
+  ).outbox;
+  // No match alert queued for adopter@example.test since search_alerts=false
+  expect(
+    adminOutbox.some(
+      (j: any) =>
+        j.recipient === "adopter@example.test" &&
+        j.link === "/pets/" + prefPetId,
+    ),
+  ).toBe(false);
+
+  // 4. Standalone admin login + logout clears session
+  await login(0);
+  const admIn = await request.post("/api/admin/auth", {
+    data: {
+      email: "admin@adoptdontshop.com",
+      password: "Admin@Adopt2026!",
+    },
+  });
+  expect(admIn.ok()).toBeTruthy();
+  expect((await request.get("/api/platform?view=admin")).ok()).toBeTruthy();
+  const admOut = await request.delete("/api/admin/auth");
+  expect(admOut.ok()).toBeTruthy();
+  expect((await request.get("/api/platform?view=admin")).status()).toBe(401);
+
+  // 5. Cron GET /api/deliver rejects unauthenticated requests (403)
+  expect((await request.get("/api/deliver")).status()).toBe(403);
+});

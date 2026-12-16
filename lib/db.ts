@@ -2,6 +2,13 @@ import { readFile, mkdir } from "node:fs/promises";
 import path from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import { Pool } from "pg";
+export class DatabaseConfigError extends Error {
+  status = 503;
+  constructor(message: string) {
+    super(message);
+    this.name = "DatabaseConfigError";
+  }
+}
 export const hosted = Boolean(process.env.DATABASE_URL);
 export const demoDir = () =>
   path.resolve(
@@ -11,8 +18,7 @@ export const demoDir = () =>
 export const demoEnabled = () =>
   !hosted &&
   (process.env.NODE_ENV !== "production" ||
-    process.env.ALLOW_LOCAL_DEMO === "true" ||
-    Boolean(process.env.VERCEL));
+    process.env.ALLOW_LOCAL_DEMO === "true");
 type Rows = { rows: any[] };
 export type DB = { query: (sql: string, args?: any[]) => Promise<Rows> };
 const cache = globalThis as typeof globalThis & {
@@ -22,7 +28,9 @@ const cache = globalThis as typeof globalThis & {
 };
 async function local() {
   if (!demoEnabled())
-    throw Error("Configure hosted services or enable the local demo.");
+    throw new DatabaseConfigError(
+      "Database is not configured. Set DATABASE_URL for hosted PostgreSQL or ALLOW_LOCAL_DEMO=true for local preview.",
+    );
   if (!cache.adoptLocal)
     cache.adoptLocal = (async () => {
       let db: PGlite;
@@ -70,6 +78,20 @@ async function local() {
               path.join(
                 process.cwd(),
                 "supabase/migrations/004_full_platform.sql",
+              ),
+              "utf8",
+            ),
+          );
+        }
+        const signoff = await tx.query<{ exists: boolean }>(
+          "select exists(select 1 from information_schema.columns where table_schema='adoption' and table_name='accounts' and column_name='search_alerts') as exists",
+        );
+        if (!signoff.rows[0]?.exists) {
+          await tx.exec(
+            await readFile(
+              path.join(
+                process.cwd(),
+                "supabase/migrations/005_signoff_fixes.sql",
               ),
               "utf8",
             ),

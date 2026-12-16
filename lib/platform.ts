@@ -361,7 +361,7 @@ export async function act(db: DB, id: string, b: any) {
   if (action === "profile") {
     await privileged(db, () =>
       db.query(
-        "update accounts set display_name=$2, phone=$3, city=$4, bio=$5, email_alerts=$6 where id=$1",
+        "update accounts set display_name=$2, phone=$3, city=$4, bio=$5, email_alerts=$6, search_alerts=$7 where id=$1",
         [
           id,
           str(b.display_name, 120),
@@ -369,6 +369,11 @@ export async function act(db: DB, id: string, b: any) {
           str(b.city, 120),
           str(b.bio, 1000),
           b.email_alerts === undefined ? true : Boolean(b.email_alerts),
+          b.search_alerts === undefined
+            ? b.email_alerts === undefined
+              ? true
+              : Boolean(b.email_alerts)
+            : Boolean(b.search_alerts),
         ],
       ),
     );
@@ -853,7 +858,7 @@ export async function act(db: DB, id: string, b: any) {
           await db.query(
             `select s.* from searches s
              join accounts a on a.id=s.person
-             where s.enabled and a.email_alerts and not a.suspended`,
+             where s.enabled and a.search_alerts and not a.suspended`,
           )
         ).rows,
         places: (

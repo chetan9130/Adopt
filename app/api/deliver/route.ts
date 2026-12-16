@@ -5,7 +5,7 @@ import { identity, localRequest } from "../../../lib/session";
 
 export const dynamic = "force-dynamic";
 
-export async function POST(r: NextRequest) {
+async function processDelivery(r: NextRequest) {
   const hasCronAuth =
     Boolean(process.env.CRON_SECRET) &&
     r.headers.get("authorization") === "Bearer " + process.env.CRON_SECRET;
@@ -29,10 +29,12 @@ export async function POST(r: NextRequest) {
   }
 
   let body: any = {};
-  try {
-    body = await r.json();
-  } catch {
-    // Optional JSON body
+  if (r.method === "POST") {
+    try {
+      body = await r.json();
+    } catch {
+      // Optional JSON body
+    }
   }
 
   const testMode =
@@ -59,14 +61,18 @@ export async function POST(r: NextRequest) {
     let skipped = 0;
 
     for (const row of rows) {
-      // Recheck user alert preference and suspension before sending
+      // Recheck user alert preferences and suspension before sending
+      const isMatchAlert = String(row.delivery_key || "").startsWith("match:");
       const acct = (
         await db.query(
-          "select email_alerts, suspended from adoption.accounts where id=$1",
+          "select email_alerts, search_alerts, suspended from adoption.accounts where id=$1",
           [row.person],
         )
       ).rows[0];
-      if (!acct || acct.suspended || !acct.email_alerts) {
+      const prefEnabled = isMatchAlert
+        ? Boolean(acct?.search_alerts)
+        : Boolean(acct?.email_alerts);
+      if (!acct || acct.suspended || !prefEnabled) {
         await db.query(
           "update adoption.outbox set status='sent', sent=now(), last_error='Skipped: alerts disabled or account suspended', updated=now() where id=$1",
           [row.id],
@@ -76,7 +82,7 @@ export async function POST(r: NextRequest) {
       }
 
       // Recheck pet availability before sending saved-search match alerts
-      if (String(row.delivery_key || "").startsWith("match:")) {
+      if (isMatchAlert) {
         const petId = String(row.delivery_key).split(":")[1];
         const pet = (
           await db.query("select status from adoption.pets where id=$1", [
@@ -134,3 +140,8 @@ export async function POST(r: NextRequest) {
 
   return NextResponse.json(result);
 }
+
+// Vercel Cron invokes GET with Authorization: Bearer <CRON_SECRET>;
+// manual / external schedulers may invoke POST with the same header.
+export const GET = (r: NextRequest) => processDelivery(r);
+export const POST = (r: NextRequest) => processDelivery(r);

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import {
   ADMIN_ACCOUNT_ID,
   ADMIN_COOKIE_NAME,
+  adminAuthConfigured,
   signAdminToken,
   verifyAdminCredentials,
 } from "../../../../lib/admin-auth";
@@ -18,6 +19,16 @@ export async function POST(r: NextRequest) {
       return NextResponse.json(
         { error: "Too many login attempts. Please wait a minute." },
         { status: 429 },
+      );
+    }
+
+    if (!adminAuthConfigured()) {
+      return NextResponse.json(
+        {
+          error:
+            "Administrator credentials are not configured on this server. Set ADMIN_EMAIL, ADMIN_PASSWORD, and ADMIN_SESSION_SECRET.",
+        },
+        { status: 503 },
       );
     }
 

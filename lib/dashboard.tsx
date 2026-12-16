@@ -500,6 +500,7 @@ export function Dashboard({
                 action: "profile",
                 ...vals,
                 email_alerts: fd.has("email_alerts"),
+                search_alerts: fd.has("search_alerts"),
               },
               "Profile updated.",
             );
@@ -531,8 +532,16 @@ export function Dashboard({
               name="email_alerts"
               defaultChecked={d.user.email_alerts !== false}
             />
-            Receive email notifications for adoption updates &amp; saved-search
-            alerts
+            Receive transactional emails for adoption applications, meetings
+            &amp; listing reviews
+          </label>
+          <label className="check">
+            <input
+              type="checkbox"
+              name="search_alerts"
+              defaultChecked={d.user.search_alerts !== false}
+            />
+            Receive discovery email alerts for saved searches
           </label>
           <button className="red">Save profile</button>
         </form>

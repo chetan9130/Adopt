@@ -3,16 +3,35 @@ import crypto from "node:crypto";
 export const ADMIN_ACCOUNT_ID = "a0000000-0000-4000-8000-000000000001";
 export const ADMIN_COOKIE_NAME = "adopt-admin-session";
 
+export function adminAuthConfigured(): boolean {
+  const isLocalDev =
+    process.env.NODE_ENV !== "production" ||
+    process.env.ALLOW_LOCAL_DEMO === "true";
+  if (isLocalDev) return true;
+  return Boolean(
+    process.env.ADMIN_EMAIL &&
+      process.env.ADMIN_PASSWORD &&
+      (process.env.ADMIN_SESSION_SECRET || process.env.CRON_SECRET),
+  );
+}
+
 export function adminConfig() {
+  const isLocalDev =
+    process.env.NODE_ENV !== "production" ||
+    process.env.ALLOW_LOCAL_DEMO === "true";
   return {
-    email: (process.env.ADMIN_EMAIL || "admin@adoptdontshop.com")
+    email: (
+      process.env.ADMIN_EMAIL ||
+      (isLocalDev ? "admin@adoptdontshop.com" : "")
+    )
       .trim()
       .toLowerCase(),
-    password: process.env.ADMIN_PASSWORD || "Admin@Adopt2026!",
+    password:
+      process.env.ADMIN_PASSWORD || (isLocalDev ? "Admin@Adopt2026!" : ""),
     secret:
       process.env.ADMIN_SESSION_SECRET ||
       process.env.CRON_SECRET ||
-      "adopt-admin-console-signing-key",
+      (isLocalDev ? "adopt-admin-console-signing-key" : ""),
   };
 }
 
@@ -23,7 +42,9 @@ function safeEqual(a: string, b: string): boolean {
 }
 
 export function verifyAdminCredentials(email: string, password: string): boolean {
+  if (!adminAuthConfigured()) return false;
   const cfg = adminConfig();
+  if (!cfg.email || !cfg.password) return false;
   return (
     safeEqual(email.trim().toLowerCase(), cfg.email) &&
     safeEqual(password, cfg.password)

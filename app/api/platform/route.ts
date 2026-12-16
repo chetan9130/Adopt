@@ -1,6 +1,11 @@
 import { catalog } from "../../../lib/catalog";
 import { NextRequest, NextResponse } from "next/server";
-import { transaction, scoped, hosted } from "../../../lib/db";
+import {
+  transaction,
+  scoped,
+  hosted,
+  DatabaseConfigError,
+} from "../../../lib/db";
 import { identity, localRequest } from "../../../lib/session";
 import {
   act,
@@ -91,7 +96,7 @@ async function handle(r: NextRequest, post: boolean) {
     return NextResponse.json(
       {
         error:
-          e instanceof Problem
+          e instanceof Problem || e instanceof DatabaseConfigError
             ? e.message
             : e.code === "23505"
               ? "This record already exists."
