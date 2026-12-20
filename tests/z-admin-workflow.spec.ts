@@ -181,12 +181,15 @@ test("concurrent acceptance, duplicate applications, repeated handover, and emai
   await login(4);
   await send({ action: "listingDecision", id: petId, decision: "approve" });
 
-  // Simulate failed email delivery, then retry and deliver cleanly
-  const failRes = await request.post("/api/deliver", {
-    data: { simulateFail: true },
-  });
-  expect(failRes.ok()).toBeTruthy();
-  const failJson = await failRes.json();
+  // Simulate 5 failed email delivery attempts -> moves to failed, then retry and deliver cleanly
+  let failJson: any;
+  for (let i = 0; i < 5; i++) {
+    const failRes = await request.post("/api/deliver", {
+      data: { simulateFail: true },
+    });
+    expect(failRes.ok()).toBeTruthy();
+    failJson = await failRes.json();
+  }
   expect(failJson.failed).toBeGreaterThanOrEqual(1);
 
   const adminBefore = await (

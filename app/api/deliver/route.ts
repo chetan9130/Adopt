@@ -50,10 +50,13 @@ async function processDelivery(r: NextRequest) {
       `select o.*, n.person, n.delivery_key
        from adoption.outbox o
        join adoption.notifications n on n.id = o.id
-       where o.status = 'queued' and o.sent is null
+       where o.status = 'queued'
+         and o.sent is null
+         and ($1::boolean or o.next_attempt <= now())
        order by o.created asc, o.id asc
        limit 20
        for update of o skip locked`,
+      [simulateFail],
     );
 
     let sent = 0;
@@ -74,7 +77,7 @@ async function processDelivery(r: NextRequest) {
         : Boolean(acct?.email_alerts);
       if (!acct || acct.suspended || !prefEnabled) {
         await db.query(
-          "update adoption.outbox set status='sent', sent=now(), last_error='Skipped: alerts disabled or account suspended', updated=now() where id=$1",
+          "update adoption.outbox set status='skipped', last_error='Skipped: alerts disabled or account suspended', updated=now() where id=$1",
           [row.id],
         );
         skipped++;
@@ -91,7 +94,7 @@ async function processDelivery(r: NextRequest) {
         ).rows[0];
         if (!pet || pet.status !== "available") {
           await db.query(
-            "update adoption.outbox set status='sent', sent=now(), last_error='Skipped: pet no longer available', updated=now() where id=$1",
+            "update adoption.outbox set status='skipped', last_error='Skipped: pet no longer available', updated=now() where id=$1",
             [row.id],
           );
           skipped++;
@@ -128,9 +131,24 @@ async function processDelivery(r: NextRequest) {
         );
         sent++;
       } catch (err: any) {
+        const nextAttempts = Number(row.attempts || 0) + 1;
+        const exhausted = nextAttempts >= 5;
+        const backoffMins = Math.pow(2, Number(row.attempts || 0));
         await db.query(
-          "update adoption.outbox set status='failed', attempts=attempts+1, last_error=$2, updated=now() where id=$1",
-          [row.id, String(err?.message || "Delivery failed").slice(0, 500)],
+          `update adoption.outbox
+           set status = $2,
+               attempts = $3,
+               last_error = $4,
+               next_attempt = now() + ($5 * interval '1 minute'),
+               updated = now()
+           where id = $1`,
+          [
+            row.id,
+            exhausted ? "failed" : "queued",
+            nextAttempts,
+            String(err?.message || "Delivery failed").slice(0, 500),
+            backoffMins,
+          ],
         );
         failed++;
       }

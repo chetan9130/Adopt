@@ -17,15 +17,16 @@ import { Profile, Browse } from "./browse";
 import { Dashboard } from "./dashboard";
 import { AdminDashboard, AdminLogin } from "./admin";
 import { api, auth, shop, formData, upload } from "./client";
-const shopHref = shop || "/shop";
-const nav = [
-  ["Dogs", "/pets?species=Dog"],
-  ["Cats", "/pets?species=Cat"],
-  ["Other pets", "/pets?species=Other"],
-  ["Shelters & rescues", "/shelters"],
-  ["Happy tails", "/stories"],
-  ["Shop now", shopHref],
-];
+function buildNav(shopHref: string): [string, string][] {
+  return [
+    ["Dogs", "/pets?species=Dog"],
+    ["Cats", "/pets?species=Cat"],
+    ["Other pets", "/pets?species=Other"],
+    ["Shelters & rescues", "/shelters"],
+    ["Happy tails", "/stories"],
+    ["Shop now", shopHref],
+  ];
+}
 function Login({
   demo,
   complete,
@@ -145,7 +146,19 @@ function Login({
     </main>
   );
 }
-function Footer({ message, demo }: { message: any; demo: boolean }) {
+function Footer({
+  message,
+  demo,
+  nav,
+  siteName,
+  supportEmail,
+}: {
+  message: any;
+  demo: boolean;
+  nav: [string, string][];
+  siteName: string;
+  supportEmail: string;
+}) {
   return (
     <footer>
       <div className="wrap footGrid">
@@ -219,7 +232,12 @@ function Footer({ message, demo }: { message: any; demo: boolean }) {
           ))}
       </div>
       <div className="wrap footEnd">
-        <span>© AdoptDontShop.com {demo ? " · Demo pets and stories" : ""}</span>
+        <span>
+          © {siteName} {demo ? " · Demo pets and stories" : ""}
+        </span>
+        {supportEmail && (
+          <a href={"mailto:" + supportEmail}>Contact: {supportEmail}</a>
+        )}
         <Link href="/privacy">Privacy</Link>
         <Link href="/terms">Terms of use</Link>
         <Link href="/accessibility">Accessibility</Link>
@@ -274,6 +292,16 @@ export default function Site({ initial }: { initial?: any }) {
     const t = setTimeout(() => message(""), 5200);
     return () => clearTimeout(t);
   }, [msg]);
+  const externalShop = data?.settings?.shop_url || shop || "";
+  const shopHref = externalShop || "/shop";
+  const siteName = data?.settings?.site_name || "Adopt Don’t Shop";
+  const supportEmail = data?.settings?.support_email || "";
+  const nav = buildNav(shopHref);
+  useEffect(() => {
+    if (siteName && typeof document !== "undefined") {
+      document.title = `${siteName} | Find your pet`;
+    }
+  }, [siteName]);
   const login = () =>
     router.push(
       "/signin?next=" +
@@ -531,8 +559,8 @@ export default function Site({ initial }: { initial?: any }) {
             src="/media/shop.webp"
             alt="Illustration of paw-print and heart-themed gifts"
           />
-          {shop ? (
-            <a className="red" href={shop}>
+          {externalShop ? (
+            <a className="red" href={externalShop}>
               Visit store <ArrowRight size={16} />
             </a>
           ) : (
@@ -642,7 +670,13 @@ export default function Site({ initial }: { initial?: any }) {
         </div>
       </header>
       <div id="content">{content}</div>
-      <Footer message={message} demo={!!data?.demo} />
+      <Footer
+        message={message}
+        demo={!!data?.demo}
+        nav={nav}
+        siteName={siteName}
+        supportEmail={supportEmail}
+      />
       {msg && (
         <div className="toast" role="status">
           {msg}

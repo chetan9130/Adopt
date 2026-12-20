@@ -14,7 +14,7 @@ import {
   requireValue,
   Problem,
 } from "../../../lib/platform";
-import { checkRateLimit } from "../../../lib/rate-limit";
+import { checkRateLimitAsync, clientIp } from "../../../lib/rate-limit";
 
 export const dynamic = "force-dynamic";
 
@@ -54,11 +54,12 @@ async function handle(r: NextRequest, post: boolean) {
 
     if (post && b.action && RATE_LIMITS[b.action]) {
       const [limit, windowMs] = RATE_LIMITS[b.action];
-      const clientKey =
-        user?.id ||
-        r.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
-        "local";
-      const ok = checkRateLimit(`${b.action}:${clientKey}`, limit, windowMs);
+      const clientKey = user?.id || clientIp(r);
+      const ok = await checkRateLimitAsync(
+        `${b.action}:${clientKey}`,
+        limit,
+        windowMs,
+      );
       requireValue(
         ok,
         "Too many requests. Please wait a moment and try again.",

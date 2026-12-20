@@ -31,6 +31,7 @@ import {
   EyeOff,
 } from "lucide-react";
 import { api, auth, download, formData, headers } from "./client";
+import { canApplyListingDecision } from "./moderation";
 
 export function AdminLogin({ onSuccess }: { onSuccess: () => void }) {
   const [email, setEmail] = useState("");
@@ -870,12 +871,7 @@ export function AdminDashboard({
                         </div>
                       )}
                       <div className="adminActionBar">
-                        {[
-                          "pending",
-                          "changes_requested",
-                          "declined",
-                          "suspended",
-                        ].includes(p.status) && (
+                        {canApplyListingDecision(p.status, "approve") && (
                           <button
                             type="button"
                             className="adminBtn primary"
@@ -893,84 +889,95 @@ export function AdminDashboard({
                             Approve &amp; Publish
                           </button>
                         )}
-                        <button
-                          type="button"
-                          className="adminBtn"
-                          onClick={() =>
-                            setPendingAction({
-                              title: `Request changes for ${p.name}`,
-                              subtitle:
-                                "The caregiver will be notified and can edit and resubmit.",
-                              payload: {
-                                action: "listingDecision",
-                                id: p.id,
-                                decision: "request_changes",
-                              },
-                              success: "Changes requested.",
-                              requireReason: true,
-                            })
-                          }
-                        >
-                          Request changes
-                        </button>
-                        <button
-                          type="button"
-                          className="adminBtn"
-                          onClick={() =>
-                            setPendingAction({
-                              title: `Reject ${p.name}`,
-                              subtitle:
-                                "Declines the listing and records the reason in the audit log.",
-                              payload: {
-                                action: "listingDecision",
-                                id: p.id,
-                                decision: "decline",
-                              },
-                              success: "Listing declined.",
-                              requireReason: true,
-                            })
-                          }
-                        >
-                          Reject
-                        </button>
-                        <button
-                          type="button"
-                          className="adminBtn danger"
-                          onClick={() =>
-                            setPendingAction({
-                              title: `Suspend ${p.name}`,
-                              subtitle:
-                                "Immediately removes this listing from public visibility.",
-                              payload: {
-                                action: "listingDecision",
-                                id: p.id,
-                                decision: "suspend",
-                              },
-                              success: "Listing suspended.",
-                              requireReason: true,
-                            })
-                          }
-                        >
-                          Suspend
-                        </button>
-                        <button
-                          type="button"
-                          className="adminBtn"
-                          onClick={() =>
-                            setPendingAction({
-                              title: `Archive ${p.name}`,
-                              payload: {
-                                action: "listingDecision",
-                                id: p.id,
-                                decision: "archive",
-                              },
-                              success: "Listing archived.",
-                              requireReason: true,
-                            })
-                          }
-                        >
-                          Archive
-                        </button>
+                        {canApplyListingDecision(
+                          p.status,
+                          "request_changes",
+                        ) && (
+                          <button
+                            type="button"
+                            className="adminBtn"
+                            onClick={() =>
+                              setPendingAction({
+                                title: `Request changes for ${p.name}`,
+                                subtitle:
+                                  "The caregiver will be notified and can edit and resubmit.",
+                                payload: {
+                                  action: "listingDecision",
+                                  id: p.id,
+                                  decision: "request_changes",
+                                },
+                                success: "Changes requested.",
+                                requireReason: true,
+                              })
+                            }
+                          >
+                            Request changes
+                          </button>
+                        )}
+                        {canApplyListingDecision(p.status, "decline") && (
+                          <button
+                            type="button"
+                            className="adminBtn"
+                            onClick={() =>
+                              setPendingAction({
+                                title: `Reject ${p.name}`,
+                                subtitle:
+                                  "Declines the listing and records the reason in the audit log.",
+                                payload: {
+                                  action: "listingDecision",
+                                  id: p.id,
+                                  decision: "decline",
+                                },
+                                success: "Listing declined.",
+                                requireReason: true,
+                              })
+                            }
+                          >
+                            Reject
+                          </button>
+                        )}
+                        {canApplyListingDecision(p.status, "suspend") && (
+                          <button
+                            type="button"
+                            className="adminBtn danger"
+                            onClick={() =>
+                              setPendingAction({
+                                title: `Suspend ${p.name}`,
+                                subtitle:
+                                  "Immediately removes this listing from public visibility.",
+                                payload: {
+                                  action: "listingDecision",
+                                  id: p.id,
+                                  decision: "suspend",
+                                },
+                                success: "Listing suspended.",
+                                requireReason: true,
+                              })
+                            }
+                          >
+                            Suspend
+                          </button>
+                        )}
+                        {canApplyListingDecision(p.status, "archive") && (
+                          <button
+                            type="button"
+                            className="adminBtn"
+                            onClick={() =>
+                              setPendingAction({
+                                title: `Archive ${p.name}`,
+                                payload: {
+                                  action: "listingDecision",
+                                  id: p.id,
+                                  decision: "archive",
+                                },
+                                success: "Listing archived.",
+                                requireReason: true,
+                              })
+                            }
+                          >
+                            Archive
+                          </button>
+                        )}
                         <button
                           type="button"
                           className="adminBtn"

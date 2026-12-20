@@ -7,15 +7,14 @@ import {
   verifyAdminCredentials,
 } from "../../../../lib/admin-auth";
 import { transaction } from "../../../../lib/db";
-import { checkRateLimit } from "../../../../lib/rate-limit";
+import { checkRateLimitAsync, clientIp } from "../../../../lib/rate-limit";
 
 export const dynamic = "force-dynamic";
 
 export async function POST(r: NextRequest) {
   try {
-    const ip =
-      r.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "local";
-    if (!checkRateLimit(`admin-login:${ip}`, 15, 60_000)) {
+    const ip = clientIp(r);
+    if (!(await checkRateLimitAsync(`admin-login:${ip}`, 15, 60_000))) {
       return NextResponse.json(
         { error: "Too many login attempts. Please wait a minute." },
         { status: 429 },

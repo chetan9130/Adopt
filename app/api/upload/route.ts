@@ -3,6 +3,7 @@ import { writeFile, mkdir } from "node:fs/promises";
 import path from "node:path";
 import { identity, localRequest } from "../../../lib/session";
 import { demoDir } from "../../../lib/db";
+import { ADMIN_ACCOUNT_ID } from "../../../lib/admin-auth";
 import { createClient } from "@supabase/supabase-js";
 export async function POST(r: NextRequest) {
   const user = await identity(r);
@@ -14,8 +15,9 @@ export async function POST(r: NextRequest) {
   const ext: Record<string, string> = {
     "image/jpeg": "jpg",
     "image/png": "png",
-    "image/webp": "webp",
-    ...(privateFile ? { "application/pdf": "pdf" } : {}),
+    ...(privateFile
+      ? { "application/pdf": "pdf" }
+      : { "image/webp": "webp" }),
   };
   if (!(file instanceof File) || !ext[file.type] || file.size > 5242880)
     return NextResponse.json(
@@ -35,11 +37,18 @@ export async function POST(r: NextRequest) {
       url: privateFile ? user.id + "/" + key : "/api/media/" + key,
     });
   }
-  const supa = createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-    { global: { headers: { Authorization: r.headers.get("authorization")! } } },
-  );
+  const authHeader = r.headers.get("authorization");
+  const isAdminConsole = !authHeader && user.id === ADMIN_ACCOUNT_ID;
+  const supa = isAdminConsole
+    ? createClient(
+        process.env.NEXT_PUBLIC_SUPABASE_URL!,
+        process.env.SUPABASE_SERVICE_ROLE_KEY!,
+      )
+    : createClient(
+        process.env.NEXT_PUBLIC_SUPABASE_URL!,
+        process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+        { global: { headers: { Authorization: authHeader! } } },
+      );
   const bucket = supa.storage.from(
     privateFile ? "adoption-private" : "pet-photos",
   );

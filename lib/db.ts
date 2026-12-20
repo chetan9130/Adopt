@@ -97,6 +97,20 @@ async function local() {
             ),
           );
         }
+        const reviewFixes = await tx.query<{ exists: boolean }>(
+          "select exists(select 1 from information_schema.columns where table_schema='adoption' and table_name='pets' and column_name='archived_from') as exists",
+        );
+        if (!reviewFixes.rows[0]?.exists) {
+          await tx.exec(
+            await readFile(
+              path.join(
+                process.cwd(),
+                "supabase/migrations/006_review_fixes.sql",
+              ),
+              "utf8",
+            ),
+          );
+        }
       });
       return db;
     })().catch((error) => {

@@ -402,18 +402,23 @@ export function Home({
                 Find a Cat
                 <ChevronRight size={15} />
               </Link>
-              <Link href="/pets?urgent=yes" className="heroPill heroPillUrgent">
-                <Clock size={17} />
-                View Urgent Pets
-                <ChevronRight size={15} />
-              </Link>
+              {data?.settings?.urgent_banner_enabled !== "false" && (
+                <Link
+                  href="/pets?urgent=yes"
+                  className="heroPill heroPillUrgent"
+                >
+                  <Clock size={17} />
+                  View Urgent Pets
+                  <ChevronRight size={15} />
+                </Link>
+              )}
             </div>
           </div>
         </div>
       </section>
 
       <main className="wrap homeMain">
-        {featured && (
+        {data?.settings?.urgent_banner_enabled !== "false" && featured && (
           <section className="featuredUrgentWrap" aria-label="Featured urgent pet">
             <article className="featuredUrgent">
               <Link
@@ -645,8 +650,8 @@ export function Home({
             src="/media/shop.webp"
             alt="Illustration of paw-print and heart-themed gifts"
           />
-          {shop ? (
-            <a className="red" href={shop}>
+          {(data?.settings?.shop_url || shop) ? (
+            <a className="red" href={data?.settings?.shop_url || shop}>
               Shop now <ArrowRight size={16} />
             </a>
           ) : (

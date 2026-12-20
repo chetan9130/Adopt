@@ -25,7 +25,15 @@ Demo account selection is for loopback use on a trusted development machine. Kee
 
 ## Connect Supabase and Resend
 
-1. Create a Supabase project. Run `supabase/migrations/001_platform.sql` followed by `supabase/migrations/002_storage.sql` and `supabase/migrations/003_catalog.sql` in its SQL editor as the database owner. The first migration creates a private application schema and a restricted role. Keep the `adoption` schema outside the exposed Data API schemas. The second migration creates a public pet-photo bucket and a private document bucket.
+1. Create a Supabase project. Run **all** migrations in order in its SQL editor as the database owner:
+   - `supabase/migrations/001_platform.sql`
+   - `supabase/migrations/002_storage.sql`
+   - `supabase/migrations/003_catalog.sql`
+   - `supabase/migrations/004_full_platform.sql`
+   - `supabase/migrations/005_signoff_fixes.sql`
+   - `supabase/migrations/006_review_fixes.sql`
+
+   The migrations create the private `adoption` schema, restricted `adoption_api` role, row-level security policies, storage buckets (`pet-photos` and `adoption-private`), moderation/audit tables, independent alert preferences, and email retry queue. Keep the `adoption` schema outside the exposed Data API schemas.
 2. Copy `.env.example` to `.env.local`. Set the database connection string, Supabase URL, public anon key and server-only service-role key. Use the project’s TLS-enabled session pooler connection. The database login needs permission to assume `adoption_api`. Use the same database owner that applied the migration. Keep the database and service-role credentials server-side.
 3. Enable email/password authentication and configure the Site URL and confirmation redirects in Supabase Auth. Create a user and sign in once. To grant administrator access, run the following in the SQL editor with that user’s real UUID.
 
@@ -33,8 +41,8 @@ Demo account selection is for loopback use on a trusted development machine. Kee
    update adoption.accounts set admin = true where id = 'YOUR-USER-UUID';
    ```
 
-4. Configure a verified sender in Resend. Set `RESEND_API_KEY`, `EMAIL_FROM`, `SITE_URL` and a strong `CRON_SECRET`. Schedule an HTTPS POST to `/api/deliver` with `Authorization: Bearer <CRON_SECRET>`, for example every minute. Each request processes up to 20 queued notifications. Delivery failures remain queued for retry. Notifications and email queue entries are written in the same database transaction. Resend receives a stable idempotency key for each message.
-5. Set public region, postal terminology, and optional shop settings before building. Run `npm run build` and `npm start` on a Node.js host. The site needs a server runtime. Keep `ALLOW_LOCAL_DEMO` unset.
+4. Configure a verified sender in Resend. Set `RESEND_API_KEY`, `EMAIL_FROM`, `SITE_URL` and a strong `CRON_SECRET` (and unset `EMAIL_TEST_MODE` or set it to `false`). Schedule an HTTPS `GET` or `POST` to `/api/deliver` with `Authorization: Bearer <CRON_SECRET>`. Note: the included `vercel.json` cron runs daily (`0 9 * * *`) to stay compatible with the Vercel Hobby plan; for timely delivery (e.g. every minute), use a Vercel Pro plan with `"* * * * *"` or an external scheduler calling `POST /api/deliver` with `Authorization: Bearer <CRON_SECRET>`. Each run processes up to 20 queued notifications. Delivery failures automatically retry with exponential backoff (`2^attempts` minutes) up to 5 attempts before moving to `failed`.
+5. On Vercel production, set `DATABASE_URL` (Supabase session pooler), `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `ADMIN_EMAIL`, a strong `ADMIN_PASSWORD`, and a 32+ character `ADMIN_SESSION_SECRET`, and **delete** `ALLOW_LOCAL_DEMO`. In Supabase Auth, enable email/password sign-in and set the Site URL to your production URL.
 6. For a disposable hosted development project, the optional `supabase/seed.sql` and `supabase/seed_content.sql` scripts add fictional content and fixture records. Those UUIDs are local demo identities. Real hosted users authenticate through Supabase and receive their own accounts.
 
 ## Content and behavior

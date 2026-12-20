@@ -234,10 +234,11 @@ function Workflow({
   const caregiver = a.caregiver;
   const options: Record<string, string[]> = caregiver
     ? {
-        submitted: ["requestInfo", "meeting"],
-        reviewing: ["requestInfo", "meeting"],
-        "meeting proposed": ["meeting", "cancelMeeting"],
-        "meeting confirmed": ["accept", "meeting", "cancelMeeting"],
+        submitted: ["requestInfo", "meeting", "decline"],
+        reviewing: ["requestInfo", "meeting", "decline"],
+        "info requested": ["decline"],
+        "meeting proposed": ["meeting", "cancelMeeting", "decline"],
+        "meeting confirmed": ["accept", "meeting", "cancelMeeting", "decline"],
         accepted: ["handover"],
         withdrawn: ["reopen"],
       }
@@ -254,6 +255,7 @@ function Workflow({
     meeting: "Propose / reschedule meeting",
     cancelMeeting: "Cancel meeting",
     accept: "Accept applicant",
+    decline: "Decline application",
     handover: "Complete handover",
     respond: "Reply",
     withdraw: "Withdraw application",
@@ -344,6 +346,12 @@ function Workflow({
             <label>
               Message
               <textarea required name="reply" />
+            </label>
+          )}
+          {mode === "decline" && (
+            <label>
+              Reason (optional)
+              <textarea name="reason" />
             </label>
           )}
           {mode === "handover" && (
@@ -694,12 +702,46 @@ export function Dashboard({
       )}
       {tab === "Organization" && (
         <>
+          {(d.myInvites || []).length > 0 && (
+            <section className="panel">
+              <h2>Pending team invitations</h2>
+              {d.myInvites.map((inv: any) => (
+                <div className="record" key={inv.id}>
+                  <h3>{inv.org_name}</h3>
+                  <p>Role: {inv.role}</p>
+                  <div className="actions">
+                    <button
+                      className="red"
+                      onClick={() =>
+                        action(
+                          { action: "acceptInvite", id: inv.id },
+                          `Joined ${inv.org_name}.`,
+                        )
+                      }
+                    >
+                      Accept invite
+                    </button>
+                    <button
+                      onClick={() =>
+                        action(
+                          { action: "declineInvite", id: inv.id },
+                          "Invitation declined.",
+                        )
+                      }
+                    >
+                      Decline
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </section>
+          )}
           {owned.map((o: any) => (
             <div className="record" key={o.id}>
               <small className="pill">{o.status}</small>
               <h2>{o.name}</h2>
               <p>{o.description}</p>
-              {o.owner === d.user.id && (
+              {(o.owner === d.user.id || o.can_team) && (
                 <>
                   <form
                     className="formGrid"
@@ -732,28 +774,132 @@ export function Dashboard({
                     className="actions"
                     onSubmit={(e) => {
                       e.preventDefault();
+                      const f = e.currentTarget;
+                      const vals = formData(f);
+                      const fd = new FormData(f);
                       action(
                         {
-                          action: "staff",
+                          action: "inviteStaff",
                           org: o.id,
-                          ...formData(e.currentTarget),
+                          email: vals.email,
+                          role: vals.role || "staff",
+                          can_manage_pets: fd.has("can_manage_pets"),
+                          can_manage_apps: fd.has("can_manage_apps"),
+                          can_manage_team: fd.has("can_manage_team"),
                         },
-                        "Staff member added.",
+                        "Team invitation sent.",
                       );
+                      f.reset();
                     }}
                   >
                     <label>
-                      Staff email
+                      Invite email
                       <input name="email" type="email" required />
                     </label>
-                    <button>Add staff member</button>
+                    <label>
+                      Role
+                      <select name="role" defaultValue="staff">
+                        <option value="staff">Staff</option>
+                        <option value="manager">Manager</option>
+                      </select>
+                    </label>
+                    <label className="check">
+                      <input
+                        type="checkbox"
+                        name="can_manage_pets"
+                        defaultChecked
+                      />
+                      Pets
+                    </label>
+                    <label className="check">
+                      <input
+                        type="checkbox"
+                        name="can_manage_apps"
+                        defaultChecked
+                      />
+                      Applications
+                    </label>
+                    <label className="check">
+                      <input type="checkbox" name="can_manage_team" />
+                      Team
+                    </label>
+                    <button>Send invite</button>
                   </form>
+                  {(d.invites || [])
+                    .filter((inv: any) => inv.org === o.id)
+                    .map((inv: any) => (
+                      <div className="actions" key={inv.id}>
+                        <span>
+                          Pending invite: {inv.email} ({inv.role})
+                        </span>
+                        <button
+                          onClick={() =>
+                            action(
+                              { action: "revokeInvite", id: inv.id },
+                              "Invite revoked.",
+                            )
+                          }
+                        >
+                          Revoke invite
+                        </button>
+                      </div>
+                    ))}
                   {d.staff
                     .filter((s: any) => s.org === o.id)
                     .map((s: any) => (
-                      <p key={s.person}>
-                        {s.person}{" "}
+                      <form
+                        className="actions"
+                        key={s.person}
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          const vals = formData(e.currentTarget);
+                          const fd = new FormData(e.currentTarget);
+                          action(
+                            {
+                              action: "updateStaff",
+                              org: o.id,
+                              person: s.person,
+                              role: vals.role,
+                              can_manage_pets: fd.has("can_manage_pets"),
+                              can_manage_apps: fd.has("can_manage_apps"),
+                              can_manage_team: fd.has("can_manage_team"),
+                            },
+                            "Staff permissions updated.",
+                          );
+                        }}
+                      >
+                        <span>{s.email || s.person}</span>
+                        <select name="role" defaultValue={s.role || "staff"}>
+                          <option value="staff">Staff</option>
+                          <option value="manager">Manager</option>
+                        </select>
+                        <label className="check">
+                          <input
+                            type="checkbox"
+                            name="can_manage_pets"
+                            defaultChecked={s.can_manage_pets !== false}
+                          />
+                          Pets
+                        </label>
+                        <label className="check">
+                          <input
+                            type="checkbox"
+                            name="can_manage_apps"
+                            defaultChecked={s.can_manage_apps !== false}
+                          />
+                          Apps
+                        </label>
+                        <label className="check">
+                          <input
+                            type="checkbox"
+                            name="can_manage_team"
+                            defaultChecked={Boolean(s.can_manage_team)}
+                          />
+                          Team
+                        </label>
+                        <button>Save</button>
                         <button
+                          type="button"
                           onClick={() =>
                             action(
                               {
@@ -767,7 +913,7 @@ export function Dashboard({
                         >
                           Remove staff
                         </button>
-                      </p>
+                      </form>
                     ))}
                 </>
               )}

@@ -28,7 +28,7 @@ export async function catalog(db: DB, user: string | null, demo: boolean) {
     ).rows,
     pets: (
       await db.query(
-        "select p.id,p.org,p.name,p.species,p.breed,p.city,p.postal,p.lat,p.lon,p.months,p.sex,p.size,p.compat,p.needs,p.health,p.story,p.photos,p.status,p.deadline,p.demo,p.featured,o.name as caregiver from pets p left join organizations o on o.id=p.org where p.status in ('available','hold','adopted') order by p.featured desc, p.created",
+        "select p.id,p.org,p.name,p.species,p.breed,p.city,p.postal,p.lat,p.lon,p.months,p.sex,p.size,p.compat,p.needs,p.health,p.story,p.photos,p.status,p.deadline,p.demo,p.featured,o.name as caregiver from pets p left join organizations o on o.id=p.org where p.status in ('available','hold','adopted') and (p.org is null or o.status='approved') order by p.featured desc, p.created",
       )
     ).rows,
     organizations: (

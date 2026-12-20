@@ -4,34 +4,29 @@ export const ADMIN_ACCOUNT_ID = "a0000000-0000-4000-8000-000000000001";
 export const ADMIN_COOKIE_NAME = "adopt-admin-session";
 
 export function adminAuthConfigured(): boolean {
-  const isLocalDev =
-    process.env.NODE_ENV !== "production" ||
-    process.env.ALLOW_LOCAL_DEMO === "true";
-  if (isLocalDev) return true;
+  const isDev = process.env.NODE_ENV !== "production";
+  if (isDev) return true;
+  const secret = process.env.ADMIN_SESSION_SECRET || "";
   return Boolean(
     process.env.ADMIN_EMAIL &&
       process.env.ADMIN_PASSWORD &&
-      (process.env.ADMIN_SESSION_SECRET || process.env.CRON_SECRET),
+      secret.length >= 32,
   );
 }
 
 export function adminConfig() {
-  const isLocalDev =
-    process.env.NODE_ENV !== "production" ||
-    process.env.ALLOW_LOCAL_DEMO === "true";
+  const isDev = process.env.NODE_ENV !== "production";
   return {
     email: (
-      process.env.ADMIN_EMAIL ||
-      (isLocalDev ? "admin@adoptdontshop.com" : "")
+      process.env.ADMIN_EMAIL || (isDev ? "admin@adoptdontshop.com" : "")
     )
       .trim()
       .toLowerCase(),
     password:
-      process.env.ADMIN_PASSWORD || (isLocalDev ? "Admin@Adopt2026!" : ""),
+      process.env.ADMIN_PASSWORD || (isDev ? "Admin@Adopt2026!" : ""),
     secret:
       process.env.ADMIN_SESSION_SECRET ||
-      process.env.CRON_SECRET ||
-      (isLocalDev ? "adopt-admin-console-signing-key" : ""),
+      (isDev ? "adopt-admin-console-dev-signing-key-32ch" : ""),
   };
 }
 
