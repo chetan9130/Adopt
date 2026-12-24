@@ -111,6 +111,20 @@ async function local() {
             ),
           );
         }
+        const workflowSync = await tx.query<{ exists: boolean }>(
+          "select exists(select 1 from information_schema.columns where table_schema='adoption' and table_name='applications' and column_name='applicant_details') as exists",
+        );
+        if (!workflowSync.rows[0]?.exists) {
+          await tx.exec(
+            await readFile(
+              path.join(
+                process.cwd(),
+                "supabase/migrations/007_adoption_workflow_sync.sql",
+              ),
+              "utf8",
+            ),
+          );
+        }
       });
       return db;
     })().catch((error) => {

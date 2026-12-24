@@ -178,6 +178,7 @@ export async function adminView(db: DB, id: string) {
     users,
     applications,
     events,
+    meetings,
     adoptions,
     reports,
     stories,
@@ -208,13 +209,13 @@ export async function adminView(db: DB, id: string) {
     ),
     rows("select * from accounts order by created desc, email asc"),
     rows(
-      `select ap.*, p.name as pet_name, p.status as pet_status,
+      `select ap.*, p.name as pet_name, p.species as pet_species, p.status as pet_status,
               u.email as applicant_email, own.email as caregiver_email
        from applications ap
        join pets p on p.id=ap.pet
        left join accounts u on u.id=ap.person
        left join accounts own on own.id=p.owner
-       order by ap.created desc`,
+       order by ap.updated desc, ap.created desc`,
     ),
     rows(
       `select e.*, a.email as actor_email
@@ -222,6 +223,7 @@ export async function adminView(db: DB, id: string) {
        left join accounts a on a.id=e.actor_id
        order by e.created asc`,
     ),
+    rows("select * from meetings order by created desc"),
     rows(
       `select ar.*, p.name as pet_name,
               ad.email as adopter_email, cg.email as caregiver_email
@@ -279,15 +281,32 @@ export async function adminView(db: DB, id: string) {
     totalUsers: users.length,
   };
 
+  const appCounts = {
+    submitted: applications.filter((a) => a.status === "submitted").length,
+    reviewing: applications.filter((a) =>
+      ["reviewing", "info requested"].includes(a.status),
+    ).length,
+    meeting: applications.filter((a) =>
+      ["meeting proposed", "meeting confirmed"].includes(a.status),
+    ).length,
+    accepted: applications.filter((a) => a.status === "accepted").length,
+    completed: applications.filter((a) => a.status === "completed").length,
+    closed: applications.filter((a) =>
+      ["declined", "withdrawn", "closed"].includes(a.status),
+    ).length,
+  };
+
   return {
     currentUser,
     counts,
+    appCounts,
     pets,
     organizations,
     staff,
     users,
     applications,
     events,
+    meetings,
     adoptions,
     reports,
     stories,
@@ -1161,6 +1180,127 @@ export async function act(db: DB, id: string, b: any) {
     return;
   }
 
+  // Admin / Moderator adoption workflow sync action (audited)
+  if (action === "adminAppAction") {
+    await requireModerator();
+    const op = str(b.op);
+    const reason = required(b.reason);
+    const appRow = await one(db, "select * from applications where id=$1", [
+      b.id,
+    ]);
+    requireValue(appRow, "Application not found.", 404);
+    await privileged(db, () =>
+      db.query("select id from pets where id=$1 for update", [appRow.pet]),
+    );
+    const full = await one(
+      db,
+      "select a.*, p.status as pet_status, p.owner from applications a join pets p on p.id=a.pet where a.id=$1",
+      [appRow.id],
+    );
+    requireValue(full, "Application unavailable.", 404);
+    requireValue(
+      full.status !== "completed",
+      "Completed adoptions cannot be modified.",
+      409,
+    );
+
+    if (op === "close_application") {
+      await db.query(
+        "update meetings set status='cancelled' where application=$1 and status in ('proposed','confirmed')",
+        [full.id],
+      );
+      await db.query(
+        "update applications set status='closed', meeting=null, details=null, updated=now() where id=$1",
+        [full.id],
+      );
+      if (full.status === "accepted" && full.pet_status === "hold") {
+        await db.query(
+          "update pets set status='available', updated=now() where id=$1",
+          [full.pet],
+        );
+      }
+      await logEvent(db, full.id, id, "closed (admin)", reason);
+      await notify(
+        db,
+        full.person,
+        "Application closed by moderator",
+        "/dashboard?tab=Applications#record-" + full.id,
+      );
+      await notify(
+        db,
+        full.owner,
+        "Application closed by moderator",
+        "/dashboard?tab=Applications#record-" + full.id,
+      );
+      await audit(full.id, "application", `admin:close_application: ${reason}`);
+      return;
+    }
+
+    if (op === "cancel_meeting") {
+      requireValue(
+        ["meeting proposed", "meeting confirmed"].includes(full.status),
+        "No active meeting to cancel.",
+        409,
+      );
+      await db.query(
+        "update meetings set status='cancelled' where application=$1 and status in ('proposed','confirmed')",
+        [full.id],
+      );
+      await db.query(
+        "update applications set status='reviewing', meeting=null, details=null, updated=now() where id=$1",
+        [full.id],
+      );
+      await logEvent(db, full.id, id, "meeting cancelled (admin)", reason);
+      await notify(
+        db,
+        full.person,
+        "Meeting cancelled by moderator",
+        "/dashboard?tab=Applications#record-" + full.id,
+      );
+      await notify(
+        db,
+        full.owner,
+        "Meeting cancelled by moderator",
+        "/dashboard?tab=Applications#record-" + full.id,
+      );
+      await audit(full.id, "application", `admin:cancel_meeting: ${reason}`);
+      return;
+    }
+
+    if (op === "reopen_hold") {
+      requireValue(
+        full.pet_status === "hold" && full.status === "accepted",
+        "Only an accepted application on a held pet can be reopened.",
+        409,
+      );
+      await db.query(
+        "update applications set status='reviewing', updated=now() where id=$1",
+        [full.id],
+      );
+      await db.query(
+        "update pets set status='available', updated=now() where id=$1",
+        [full.pet],
+      );
+      await logEvent(db, full.id, id, "hold released (admin)", reason);
+      await notify(
+        db,
+        full.person,
+        "Pet hold released by moderator",
+        "/dashboard?tab=Applications#record-" + full.id,
+      );
+      await notify(
+        db,
+        full.owner,
+        "Pet hold released by moderator",
+        "/dashboard?tab=Applications#record-" + full.id,
+      );
+      await audit(full.id, "application", `admin:reopen_hold: ${reason}`);
+      return;
+    }
+
+    throw new Problem("Invalid admin application action.");
+  }
+
   // Adoption workflow
   if (action === "apply") {
     const p = await one(
@@ -1180,10 +1320,21 @@ export async function act(db: DB, id: string, b: any) {
     await privileged(db, () =>
       db.query("select id from pets where id=$1 for update", [p.id]),
     );
+    const detailsObj =
+      b.applicant_details && typeof b.applicant_details === "object"
+        ? {
+            intent: str(b.applicant_details.intent || "adopt", 20),
+            full_name: str(b.applicant_details.full_name, 120),
+            phone: str(b.applicant_details.phone, 40),
+            housing: str(b.applicant_details.housing, 80),
+            own_or_rent: str(b.applicant_details.own_or_rent, 40),
+            other_pets: str(b.applicant_details.other_pets, 200),
+          }
+        : {};
     const submitted = await one(
       db,
-      "insert into applications(pet,person,message) values($1,$2,$3) returning id",
-      [p.id, id, required(b.message)],
+      "insert into applications(pet,person,message,applicant_details) values($1,$2,$3,$4::jsonb) returning id",
+      [p.id, id, required(b.message), JSON.stringify(detailsObj)],
     );
     await logEvent(db, submitted.id, id, "submitted", str(b.message, 500));
     await notify(
@@ -1358,7 +1509,7 @@ export async function act(db: DB, id: string, b: any) {
       );
     }
   }
-  await db.query("update applications set status=$2 where id=$1", [
+  await db.query("update applications set status=$2, updated=now() where id=$1", [
     a.id,
     change[2],
   ]);

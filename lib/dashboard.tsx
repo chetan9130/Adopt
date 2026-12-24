@@ -262,10 +262,84 @@ function Workflow({
     confirm: "Confirm meeting",
     reopen: "Reopen listing",
   };
+  const steps = [
+    { key: "submitted", label: "Submitted" },
+    { key: "review", label: "In Review" },
+    { key: "meeting", label: "Meeting" },
+    { key: "accepted", label: "Accepted" },
+    { key: "completed", label: "Completed" },
+  ];
+  const stageIndex =
+    a.status === "completed"
+      ? 4
+      : a.status === "accepted"
+        ? 3
+        : ["meeting proposed", "meeting confirmed"].includes(a.status)
+          ? 2
+          : ["reviewing", "info requested"].includes(a.status)
+            ? 1
+            : a.status === "submitted"
+              ? 0
+              : -1;
+  const info = a.applicant_details || {};
   return (
     <article id={"record-" + a.id} className="record">
-      <small className="pill">{a.status}</small>
+      <div className="actions" style={{ margin: "0 0 6px" }}>
+        <small className="pill">{a.status}</small>
+        {info.intent && <small className="pill">{info.intent}</small>}
+      </div>
       <h3>{a.name}</h3>
+      {stageIndex >= 0 && (
+        <div
+          aria-label="Adoption progress"
+          style={{
+            display: "flex",
+            flexWrap: "wrap",
+            gap: "6px",
+            margin: "8px 0 10px",
+          }}
+        >
+          {steps.map((st, idx) => (
+            <span
+              key={st.key}
+              style={{
+                fontSize: "12px",
+                fontWeight: 800,
+                padding: "3px 9px",
+                borderRadius: "999px",
+                background:
+                  idx < stageIndex
+                    ? "#e6f6ee"
+                    : idx === stageIndex
+                      ? "#d71f30"
+                      : "#f3efe8",
+                color:
+                  idx < stageIndex
+                    ? "#157347"
+                    : idx === stageIndex
+                      ? "#fff"
+                      : "#645e58",
+              }}
+            >
+              {idx + 1}. {st.label}
+            </span>
+          ))}
+        </div>
+      )}
+      {(info.full_name || info.phone || info.housing || info.own_or_rent) && (
+        <p style={{ fontSize: "13.5px", color: "#554f49" }}>
+          <strong>Applicant details:</strong>{" "}
+          {[
+            info.full_name,
+            info.phone,
+            info.housing,
+            info.own_or_rent,
+            info.other_pets ? `Home: ${info.other_pets}` : "",
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+        </p>
+      )}
       <p>{a.message}</p>
       {a.reply && <p>{a.reply}</p>}
       {a.meeting && (

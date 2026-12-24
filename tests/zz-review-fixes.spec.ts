@@ -380,3 +380,92 @@ test("fix 9: suspended org pets hidden, private webp rejected, empty months reje
   expect(badMonths.status).toBe(400);
   expect(badMonths.body.error).toContain("whole number");
 });
+
+test("adoption workflow sync: structured details, admin appCounts, and admin reopen_hold / close_application", async ({
+  request,
+}) => {
+  const c = client(request);
+  const id = await createListing(c, "SyncWorkflowPup");
+  await c.login(5);
+  expect(
+    (await c.send({ action: "listingDecision", id, decision: "approve" })).ok,
+  ).toBe(true);
+
+  await c.login(1);
+  expect(
+    (
+      await c.send({
+        action: "apply",
+        pet: id,
+        message: "Experienced dog owner",
+        applicant_details: {
+          intent: "adopt",
+          full_name: "Alex Morgan",
+          phone: "555-0199",
+          housing: "House with fenced yard",
+          own_or_rent: "Own",
+          other_pets: "None",
+        },
+      })
+    ).ok,
+  ).toBe(true);
+  const appId = (await c.dash()).applications.find((a: any) => a.pet === id).id;
+
+  // Move through meeting -> confirm -> accept (pet on hold)
+  await c.login(2);
+  await c.send({
+    action: "meeting",
+    id: appId,
+    meeting: new Date(Date.now() + 864e5).toISOString(),
+    details: "Meet at clinic",
+  });
+  await c.login(1);
+  await c.send({ action: "confirm", id: appId });
+  await c.login(2);
+  await c.send({ action: "accept", id: appId });
+
+  // Admin sees structured details, synced pet_status='hold', and appCounts.accepted >= 1
+  await c.login(4);
+  const adm1 = await c.admin();
+  const appRec = adm1.applications.find((a: any) => a.id === appId);
+  expect(appRec.applicant_details.full_name).toBe("Alex Morgan");
+  expect(appRec.pet_status).toBe("hold");
+  expect(adm1.appCounts.accepted).toBeGreaterThanOrEqual(1);
+
+  // Admin releases hold -> pet returns to available & app returns to reviewing
+  expect(
+    (
+      await c.send({
+        action: "adminAppAction",
+        id: appId,
+        op: "reopen_hold",
+        reason: "Caregiver requested hold release",
+      })
+    ).ok,
+  ).toBe(true);
+  const adm2 = await c.admin();
+  const appAfterReopen = adm2.applications.find((a: any) => a.id === appId);
+  expect(appAfterReopen.status).toBe("reviewing");
+  expect(appAfterReopen.pet_status).toBe("available");
+
+  // Admin closes application with audit reason
+  expect(
+    (
+      await c.send({
+        action: "adminAppAction",
+        id: appId,
+        op: "close_application",
+        reason: "Duplicate inquiry resolved",
+      })
+    ).ok,
+  ).toBe(true);
+  const adm3 = await c.admin();
+  expect(adm3.applications.find((a: any) => a.id === appId).status).toBe(
+    "closed",
+  );
+  expect(
+    adm3.audit.some(
+      (a: any) => a.action === "adminAppAction" && a.record === appId,
+    ),
+  ).toBe(true);
+});

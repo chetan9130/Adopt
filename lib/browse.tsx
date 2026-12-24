@@ -603,6 +603,14 @@ export function Profile({
                         message: isFoster
                           ? `[Foster Application] ${vals.message}`
                           : vals.message,
+                        applicant_details: {
+                          intent: isFoster ? "foster" : "adopt",
+                          full_name: vals.full_name || "",
+                          phone: vals.phone || "",
+                          housing: vals.housing || "",
+                          own_or_rent: vals.own_or_rent || "",
+                          other_pets: vals.other_pets || "",
+                        },
                       };
                 const ok = await action(
                   payload,
@@ -615,6 +623,44 @@ export function Profile({
                 if (ok) setMode("");
               }}
             >
+              {mode !== "report" && (
+                <>
+                  <label>
+                    Your full name
+                    <input name="full_name" required placeholder="Alex Morgan" />
+                  </label>
+                  <label>
+                    Phone number
+                    <input name="phone" type="tel" required placeholder="(555) 123-4567" />
+                  </label>
+                  <label>
+                    Living space
+                    <select name="housing" required defaultValue="">
+                      <option value="" disabled>Select housing…</option>
+                      <option value="House with fenced yard">House with fenced yard</option>
+                      <option value="House without fenced yard">House without fenced yard</option>
+                      <option value="Apartment / Condo">Apartment / Condo</option>
+                      <option value="Other">Other</option>
+                    </select>
+                  </label>
+                  <label>
+                    Own or rent?
+                    <select name="own_or_rent" required defaultValue="">
+                      <option value="" disabled>Select…</option>
+                      <option value="Own">Own</option>
+                      <option value="Rent (pets allowed)">Rent (pets allowed)</option>
+                      <option value="Living with family">Living with family</option>
+                    </select>
+                  </label>
+                  <label>
+                    Other pets or children at home
+                    <input
+                      name="other_pets"
+                      placeholder="e.g. 1 calm cat, no children"
+                    />
+                  </label>
+                </>
+              )}
               <label>
                 {mode === "apply"
                   ? `Tell the caregiver about your home for ${p.name}`

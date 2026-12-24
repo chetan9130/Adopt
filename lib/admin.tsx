@@ -282,6 +282,8 @@ export function AdminDashboard({
   const [userQuery, setUserQuery] = useState("");
   const [reportFilter, setReportFilter] = useState("open");
   const [auditQuery, setAuditQuery] = useState("");
+  const [appQuery, setAppQuery] = useState("");
+  const [appStage, setAppStage] = useState("");
 
   // Moderation confirmation modal state
   const [pendingAction, setPendingAction] = useState<{
@@ -393,6 +395,34 @@ export function AdminDashboard({
   const filteredReports = data.reports.filter((r: any) =>
     reportFilter ? r.status === reportFilter : true,
   );
+
+  const filteredApps = (data.applications || []).filter((a: any) => {
+    if (appStage === "submitted" && a.status !== "submitted") return false;
+    if (
+      appStage === "reviewing" &&
+      !["reviewing", "info requested"].includes(a.status)
+    )
+      return false;
+    if (
+      appStage === "meeting" &&
+      !["meeting proposed", "meeting confirmed"].includes(a.status)
+    )
+      return false;
+    if (appStage === "accepted" && a.status !== "accepted") return false;
+    if (appStage === "completed" && a.status !== "completed") return false;
+    if (
+      appStage === "closed" &&
+      !["declined", "withdrawn", "closed"].includes(a.status)
+    )
+      return false;
+    if (appQuery) {
+      const q = appQuery.toLowerCase();
+      const hay =
+        `${a.pet_name || ""} ${a.applicant_email || ""} ${a.caregiver_email || ""} ${a.status || ""} ${a.applicant_details?.full_name || ""}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
 
   const filteredAudit = data.audit.filter((a: any) => {
     if (!auditQuery) return true;
@@ -1299,10 +1329,44 @@ export function AdminDashboard({
 
         {mod === "Applications & adoptions" && (
           <div className="adminSectionStack">
+            <div className="adminToolbar">
+              <div className="adminSearchBox">
+                <Search size={16} />
+                <input
+                  aria-label="Search applications"
+                  placeholder="Search pet, applicant, caregiver…"
+                  value={appQuery}
+                  onChange={(e) => setAppQuery(e.target.value)}
+                />
+              </div>
+              <div className="adminSegTabs">
+                {[
+                  ["", `All (${data.applications.length})`],
+                  ["submitted", `Submitted (${data.appCounts?.submitted ?? 0})`],
+                  ["reviewing", `In Review (${data.appCounts?.reviewing ?? 0})`],
+                  ["meeting", `Meeting (${data.appCounts?.meeting ?? 0})`],
+                  ["accepted", `Accepted (${data.appCounts?.accepted ?? 0})`],
+                  ["completed", `Completed (${data.appCounts?.completed ?? 0})`],
+                  ["closed", `Closed (${data.appCounts?.closed ?? 0})`],
+                ].map(([val, label]) => (
+                  <button
+                    key={label}
+                    type="button"
+                    className={
+                      "adminSegBtn " + (appStage === val ? "active" : "")
+                    }
+                    onClick={() => setAppStage(val)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
             <section className="adminCard adminTableWrap">
               <div className="adminCardHead">
                 <h2>Completed adoptions ({data.adoptions.length})</h2>
-                <small>Verified handover records</small>
+                <small>Verified handover records synced with adopted pets</small>
               </div>
               {data.adoptions.length === 0 ? (
                 <p className="adminEmpty">
@@ -1354,34 +1418,146 @@ export function AdminDashboard({
 
             <section className="adminCard">
               <div className="adminCardHead">
-                <h2>Application pipeline ({data.applications.length})</h2>
-                <small>Status history &amp; meetings</small>
+                <h2>
+                  Application pipeline ({filteredApps.length} of{" "}
+                  {data.applications.length})
+                </h2>
+                <small>Live pet-status sync, screening details &amp; timeline</small>
               </div>
-              {data.applications.length === 0 ? (
-                <p className="adminEmpty">No applications submitted yet.</p>
+              {filteredApps.length === 0 ? (
+                <p className="adminEmpty">
+                  No applications match this filter.
+                </p>
               ) : (
                 <div className="adminRecordList">
-                  {data.applications.map((a: any) => {
+                  {filteredApps.map((a: any) => {
                     const history = data.events.filter(
                       (e: any) => e.application === a.id,
                     );
+                    const info = a.applicant_details || {};
                     return (
                       <article className="adminSubCard" key={a.id}>
                         <div className="adminRowHeader">
                           <h3>{a.pet_name}</h3>
                           <span className={badgeTone(a.status)}>
-                            {a.status}
+                            App: {a.status}
                           </span>
+                          <span className={badgeTone(a.pet_status)}>
+                            Pet: {a.pet_status}
+                          </span>
+                          {info.intent && (
+                            <span className="adminBadge neutral">
+                              {info.intent}
+                            </span>
+                          )}
                         </div>
                         <p className="adminMetaLine">
-                          Applicant: <strong>{a.applicant_email || a.person}</strong>{" "}
+                          Applicant:{" "}
+                          <strong>
+                            {info.full_name
+                              ? `${info.full_name} (${a.applicant_email || a.person})`
+                              : a.applicant_email || a.person}
+                          </strong>{" "}
                           · Caregiver: {a.caregiver_email || "—"}
                         </p>
+                        {(info.phone ||
+                          info.housing ||
+                          info.own_or_rent ||
+                          info.other_pets) && (
+                          <div className="adminNoteBox">
+                            <strong>Screening details:</strong>{" "}
+                            {[
+                              info.phone,
+                              info.housing,
+                              info.own_or_rent,
+                              info.other_pets
+                                ? `Other pets/home: ${info.other_pets}`
+                                : "",
+                            ]
+                              .filter(Boolean)
+                              .join(" · ")}
+                          </div>
+                        )}
                         <p className="adminExcerpt">{a.message}</p>
                         {a.meeting && (
                           <div className="adminNoteBox">
                             <strong>Meeting:</strong>{" "}
                             {new Date(a.meeting).toLocaleString()} · {a.details}
+                          </div>
+                        )}
+                        {a.status !== "completed" && (
+                          <div className="adminActionBar">
+                            {["meeting proposed", "meeting confirmed"].includes(
+                              a.status,
+                            ) && (
+                              <button
+                                type="button"
+                                className="adminBtn"
+                                onClick={() =>
+                                  setPendingAction({
+                                    title: `Cancel meeting for ${a.pet_name}`,
+                                    subtitle:
+                                      "Reverts application to reviewing and notifies both parties.",
+                                    payload: {
+                                      action: "adminAppAction",
+                                      id: a.id,
+                                      op: "cancel_meeting",
+                                    },
+                                    success: "Meeting cancelled.",
+                                    requireReason: true,
+                                  })
+                                }
+                              >
+                                Cancel meeting
+                              </button>
+                            )}
+                            {a.status === "accepted" &&
+                              a.pet_status === "hold" && (
+                                <button
+                                  type="button"
+                                  className="adminBtn"
+                                  onClick={() =>
+                                    setPendingAction({
+                                      title: `Release hold on ${a.pet_name}`,
+                                      subtitle:
+                                        "Reopens the pet to available and moves the application back to reviewing.",
+                                      payload: {
+                                        action: "adminAppAction",
+                                        id: a.id,
+                                        op: "reopen_hold",
+                                      },
+                                      success: "Pet hold released.",
+                                      requireReason: true,
+                                    })
+                                  }
+                                >
+                                  Release hold &amp; reopen pet
+                                </button>
+                              )}
+                            {!["closed", "withdrawn", "declined"].includes(
+                              a.status,
+                            ) && (
+                              <button
+                                type="button"
+                                className="adminBtn danger"
+                                onClick={() =>
+                                  setPendingAction({
+                                    title: `Close application for ${a.pet_name}`,
+                                    subtitle:
+                                      "Closes this application (and releases pet hold if accepted) with an audit entry.",
+                                    payload: {
+                                      action: "adminAppAction",
+                                      id: a.id,
+                                      op: "close_application",
+                                    },
+                                    success: "Application closed.",
+                                    requireReason: true,
+                                  })
+                                }
+                              >
+                                Close application
+                              </button>
+                            )}
                           </div>
                         )}
                         {history.length > 0 && (
