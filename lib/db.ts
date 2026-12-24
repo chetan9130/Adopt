@@ -125,6 +125,20 @@ async function local() {
             ),
           );
         }
+        const donationsTbl = await tx.query<{ existing: string | null }>(
+          "select to_regclass('adoption.donations')::text existing",
+        );
+        if (!donationsTbl.rows[0]?.existing) {
+          await tx.exec(
+            await readFile(
+              path.join(
+                process.cwd(),
+                "supabase/migrations/008_donations.sql",
+              ),
+              "utf8",
+            ),
+          );
+        }
       });
       return db;
     })().catch((error) => {

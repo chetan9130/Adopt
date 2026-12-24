@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useState, useRef, useEffect } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
@@ -21,7 +21,7 @@ import {
   ChevronRight,
   ChevronDown,
 } from "lucide-react";
-import { formData, postal } from "./client";
+import { api, formData, postal } from "./client";
 import { age, matches, urgent, daysLeft } from "./filter";
 
 export function Select({
@@ -423,6 +423,12 @@ export function Profile({
   const [mode, setMode] = useState(
     params.get("intent") === "foster" ? "foster" : "",
   );
+  const panelRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (mode && panelRef.current) {
+      panelRef.current.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+  }, [mode]);
   const days = daysLeft(p);
 
   const shareStory = async () => {
@@ -552,6 +558,7 @@ export function Profile({
             </div>
           </div>
 
+          <div ref={panelRef}>
           {mode === "donate" && (
             <div className="panel donatePanel">
               <h3>Support {p.caregiver || "this caregiver"}</h3>
@@ -560,19 +567,24 @@ export function Profile({
                 shelter support for {p.name} and other rescue pets.
               </p>
               <div className="donateAmounts">
-                {["$15", "$25", "$50", "$100"].map((amt) => (
+                {[15, 25, 50, 100].map((amt) => (
                   <button
                     key={amt}
                     type="button"
                     className="outlineBtn"
-                    onClick={() => {
-                      message(
-                        `Thank you for pledging ${amt} to support ${p.caregiver || p.name}!`,
-                      );
-                      setMode("");
+                    onClick={async () => {
+                      try {
+                        await api({ action: "donate", pet: p.id, amount: amt });
+                        message(
+                          `Thank you! Your $${amt} pledge for ${p.caregiver || p.name} has been recorded.`,
+                        );
+                        setMode("");
+                      } catch (err: any) {
+                        message(err.message);
+                      }
                     }}
                   >
-                    {amt}
+                    ${amt}
                   </button>
                 ))}
               </div>
@@ -684,6 +696,7 @@ export function Profile({
               </button>
             </form>
           )}
+          </div>
         </section>
       </div>
     </main>

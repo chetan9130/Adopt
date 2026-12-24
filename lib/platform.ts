@@ -187,6 +187,7 @@ export async function adminView(db: DB, id: string) {
     audit,
     moderationDecisions,
     outbox,
+    donations,
   ] = await Promise.all([
     rows(
       `select p.*, a.email as owner_email, o.name as org_name
@@ -266,6 +267,14 @@ export async function adminView(db: DB, id: string) {
     privileged(db, () =>
       rows("select * from outbox order by created desc limit 200"),
     ),
+    rows(
+      `select d.*, p.name as pet_name, o.name as org_name
+       from donations d
+       left join pets p on p.id=d.pet
+       left join organizations o on o.id=d.org
+       order by d.created desc
+       limit 200`,
+    ),
   ]);
 
   const counts = {
@@ -279,6 +288,11 @@ export async function adminView(db: DB, id: string) {
     failedEmails: outbox.filter((o) => o.status === "failed").length,
     pendingStories: stories.filter((s) => s.status === "pending").length,
     totalUsers: users.length,
+    totalDonations: donations.length,
+    donationTotalCents: donations.reduce(
+      (sum: number, d: any) => sum + Number(d.amount_cents || 0),
+      0,
+    ),
   };
 
   const appCounts = {
@@ -313,6 +327,7 @@ export async function adminView(db: DB, id: string) {
     subscribers,
     settings: Object.fromEntries(settings.map((s) => [s.key, s.value])),
     outbox,
+    donations,
     audit,
     moderationDecisions,
   };
@@ -353,6 +368,36 @@ export async function act(db: DB, id: string, b: any) {
       db.query(
         "update newsletter set unsubscribed_at=now() where token=$1::uuid",
         [token],
+      ),
+    );
+    return;
+  }
+
+  if (action === "donate") {
+    const amountDollars = Number(b.amount);
+    requireValue(
+      Number.isFinite(amountDollars) && amountDollars >= 1 && amountDollars <= 10000,
+      "Enter a valid donation amount between $1 and $10,000.",
+    );
+    const amountCents = Math.round(amountDollars * 100);
+    const pet = b.pet
+      ? await one(db, "select id, org from pets where id=$1", [b.pet])
+      : null;
+    const acct = id
+      ? await one(db, "select email from accounts where id=$1", [id])
+      : null;
+    const donorEmail = str(b.email || acct?.email || "", 200).toLowerCase();
+    await privileged(db, () =>
+      db.query(
+        "insert into donations(pet,org,person,donor_email,amount_cents,note) values($1,$2,$3,$4,$5,$6)",
+        [
+          pet?.id || null,
+          pet?.org || null,
+          id || null,
+          donorEmail,
+          amountCents,
+          str(b.note, 500),
+        ],
       ),
     );
     return;

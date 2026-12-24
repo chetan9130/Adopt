@@ -1416,6 +1416,53 @@ export function AdminDashboard({
               )}
             </section>
 
+            <section className="adminCard adminTableWrap">
+              <div className="adminCardHead">
+                <h2>
+                  Donation pledges ({(data.donations || []).length} · $
+                  {((c.donationTotalCents || 0) / 100).toFixed(2)})
+                </h2>
+                <small>Recorded rescue support pledges</small>
+              </div>
+              {!(data.donations || []).length ? (
+                <p className="adminEmpty">No donation pledges recorded yet.</p>
+              ) : (
+                <table className="adminTable">
+                  <thead>
+                    <tr>
+                      <th>Amount</th>
+                      <th>Pet / Rescue</th>
+                      <th>Donor</th>
+                      <th>Status</th>
+                      <th>Date</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(data.donations || []).map((d: any) => (
+                      <tr key={d.id}>
+                        <td>
+                          <strong>
+                            ${(Number(d.amount_cents || 0) / 100).toFixed(2)}
+                          </strong>
+                        </td>
+                        <td>
+                          {d.pet_name || "General"}
+                          {d.org_name ? ` · ${d.org_name}` : ""}
+                        </td>
+                        <td>{d.donor_email || "Guest"}</td>
+                        <td>
+                          <span className={badgeTone(d.status)}>
+                            {d.status}
+                          </span>
+                        </td>
+                        <td>{new Date(d.created).toLocaleString()}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </section>
+
             <section className="adminCard">
               <div className="adminCardHead">
                 <h2>

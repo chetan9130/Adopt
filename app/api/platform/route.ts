@@ -23,6 +23,7 @@ const RATE_LIMITS: Record<string, [number, number]> = {
   report: [10, 60_000],
   apply: [25, 60_000],
   submitStory: [10, 60_000],
+  donate: [20, 60_000],
 };
 
 async function handle(r: NextRequest, post: boolean) {
