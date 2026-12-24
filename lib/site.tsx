@@ -22,6 +22,7 @@ function buildNav(shopHref: string): [string, string][] {
     ["Dogs", "/pets?species=Dog"],
     ["Cats", "/pets?species=Cat"],
     ["Other pets", "/pets?species=Other"],
+    ["Rehome a pet", "/list"],
     ["Shelters & rescues", "/shelters"],
     ["Happy tails", "/stories"],
     ["Shop now", shopHref],
@@ -310,6 +311,7 @@ export default function Site({ initial }: { initial?: any }) {
     [version, reload] = useState(0),
     [menu, setMenu] = useState(false),
     [account, setAccount] = useState(false),
+    [shelterQuery, setShelterQuery] = useState(""),
     [msg, message] = useState("");
   useEffect(() => {
     let alive = true;
@@ -503,27 +505,73 @@ export default function Site({ initial }: { initial?: any }) {
         </button>
       </main>
     );
-  else if (path === "/shelters")
+  else if (path === "/shelters") {
+    const q = shelterQuery.trim().toLowerCase();
+    const matchedOrgs = data.organizations.filter((o: any) =>
+      !q
+        ? true
+        : `${o.name || ""} ${o.city || ""} ${o.description || ""}`
+            .toLowerCase()
+            .includes(q),
+    );
     content = (
       <main className="wrap inside">
-        <h1>Shelters & rescues</h1>
-        {data.organizations.map((o: any) => (
-          <section className="panel" key={o.id}>
-            <h2>{o.name}</h2>
-            <p>{o.description}</p>
-            <div className="resultGrid">
-              {data.pets
-                .filter((p: any) => p.org === o.id && p.status === "available")
-                .map(card)}
-            </div>
-          </section>
-        ))}
+        <h1>Shelters &amp; rescues</h1>
+        <p>
+          Search approved animal shelters and foster rescues to view their
+          available pets.
+        </p>
+        <div className="panel actions">
+          <input
+            aria-label="Search shelters by name or city"
+            placeholder="Search shelters by name or city…"
+            value={shelterQuery}
+            onChange={(e) => setShelterQuery(e.target.value)}
+          />
+          {shelterQuery && (
+            <button type="button" onClick={() => setShelterQuery("")}>
+              Clear
+            </button>
+          )}
+        </div>
+        {matchedOrgs.length === 0 ? (
+          <p className="empty">No approved shelters match your search.</p>
+        ) : (
+          matchedOrgs.map((o: any) => {
+            const orgPets = data.pets.filter(
+              (p: any) => p.org === o.id && p.status === "available",
+            );
+            return (
+              <section className="panel" key={o.id}>
+                <div className="resultHead">
+                  <div>
+                    <h2>{o.name}</h2>
+                    {o.city && <small className="crumb">{o.city}</small>}
+                  </div>
+                  <small className="pill">
+                    {orgPets.length} available{" "}
+                    {orgPets.length === 1 ? "pet" : "pets"}
+                  </small>
+                </div>
+                <p>{o.description}</p>
+                {o.website && (
+                  <p>
+                    <a href={o.website} target="_blank" rel="noreferrer">
+                      Visit shelter website →
+                    </a>
+                  </p>
+                )}
+                <div className="resultGrid">{orgPets.map(card)}</div>
+              </section>
+            );
+          })
+        )}
         <Link className="orange" href="/organizations/new">
           Register a shelter <ArrowRight size={16} />
         </Link>
       </main>
     );
-  else if (path === "/stories")
+  } else if (path === "/stories")
     content = (
       <main className="wrap inside">
         <h1>Happy Tails</h1>

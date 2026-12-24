@@ -11,6 +11,9 @@ export default defineConfig({
     command: "npm run start -- -H 127.0.0.1 -p 3207",
     url: "http://127.0.0.1:3207",
     env: {
+      DATABASE_URL: "",
+      NEXT_PUBLIC_SUPABASE_URL: "",
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: "",
       ALLOW_LOCAL_DEMO: "true",
       ADMIN_EMAIL: "admin@adoptdontshop.com",
       ADMIN_PASSWORD: "Admin@Adopt2026!",

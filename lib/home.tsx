@@ -1,6 +1,7 @@
 "use client";
 import ListingPreview from "./listing-preview";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useState, useEffect } from "react";
 import {
   PawPrint,
@@ -24,7 +25,7 @@ import {
   CheckCircle2,
 } from "lucide-react";
 import { age, urgent, daysLeft } from "./filter";
-import { postal, shop } from "./client";
+import { formData, postal, shop } from "./client";
 
 export function Mark() {
   return (
@@ -340,6 +341,7 @@ export function Home({
   onFav: (p: any) => void;
   onShare: (p: any) => void;
 }) {
+  const router = useRouter();
   const [, tick] = useState(0);
   useEffect(() => {
     const t = setInterval(() => tick((v) => v + 1), 30000);
@@ -391,6 +393,41 @@ export function Home({
                 strokeLinecap="round"
               />
             </svg>
+            <form
+              className="heroSearchBar"
+              aria-label="Search adoptable pets"
+              onSubmit={(e) => {
+                e.preventDefault();
+                const q = new URLSearchParams();
+                Object.entries(formData(e.currentTarget)).forEach(([k, v]) => {
+                  if (v) q.set(k, v);
+                });
+                const qs = q.toString();
+                router.push(qs ? "/pets?" + qs : "/pets");
+              }}
+            >
+              <select name="species" aria-label="Pet type" defaultValue="">
+                <option value="">All pets</option>
+                <option value="Dog">Dogs</option>
+                <option value="Cat">Cats</option>
+                <option value="Other">Other pets</option>
+              </select>
+              <input
+                name="location"
+                aria-label={"City or " + postal}
+                placeholder={"Enter city or " + postal}
+              />
+              <select name="distance" aria-label="Distance" defaultValue="">
+                <option value="">Any distance</option>
+                <option value="10">10 miles</option>
+                <option value="25">25 miles</option>
+                <option value="50">50 miles</option>
+                <option value="100">100 miles</option>
+              </select>
+              <button className="red">
+                <Search size={16} /> Find a Pet
+              </button>
+            </form>
             <div className="heroCtas">
               <Link href="/pets?species=Dog" className="heroPill">
                 <Dog size={18} />
