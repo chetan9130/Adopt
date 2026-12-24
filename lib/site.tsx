@@ -38,6 +38,8 @@ function Login({
 }) {
   const [register, set] = useState(false);
   const [recovery, setRecovery] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [formError, setFormError] = useState("");
   return (
     <main className="wrap inside">
       <div className="login panel">
@@ -53,11 +55,19 @@ function Login({
               ? "Create an account"
               : "Welcome back"}
         </h1>
+        {formError && (
+          <p role="alert" style={{ color: "#b91c1c", fontWeight: 700, margin: "4px 0 8px" }}>
+            {formError}
+          </p>
+        )}
         {auth && (
           <form
             className="formGrid"
             onSubmit={async (e) => {
               e.preventDefault();
+              if (busy) return;
+              setFormError("");
+              setBusy(true);
               const { email, password } = formData(e.currentTarget);
               try {
                 if (recovery) {
@@ -72,14 +82,30 @@ function Login({
                   setRecovery(false);
                   return;
                 }
-                const result = register
-                  ? await auth!.auth.signUp({ email, password })
-                  : await auth!.auth.signInWithPassword({ email, password });
+                if (register) {
+                  const regRes = await fetch("/api/auth/signup", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ email, password }),
+                  });
+                  const regData = await regRes.json().catch(() => ({}));
+                  if (!regRes.ok) {
+                    throw new Error(regData.error || "Unable to create account.");
+                  }
+                }
+                const result = await auth!.auth.signInWithPassword({
+                  email,
+                  password,
+                });
                 if (result.error) throw result.error;
                 if (result.data.session) complete();
                 else message("Check your email to confirm your account.");
               } catch (err: any) {
-                message(err.message);
+                const text = err?.message || "Unable to sign in.";
+                setFormError(text);
+                message(text);
+              } finally {
+                setBusy(false);
               }
             }}
           >
@@ -93,19 +119,35 @@ function Login({
                 <input type="password" minLength={8} required name="password" />
               </label>
             )}
-            <button className="red">
-              {recovery
-                ? "Send reset link"
-                : register
-                  ? "Create account"
-                  : "Sign in"}
+            <button className="red" disabled={busy}>
+              {busy
+                ? "Please wait…"
+                : recovery
+                  ? "Send reset link"
+                  : register
+                    ? "Create account"
+                    : "Sign in"}
             </button>
             {!recovery && (
-              <button type="button" onClick={() => set(!register)}>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  setFormError("");
+                  set(!register);
+                }}
+              >
                 {register ? "Sign in instead" : "Create an account"}
               </button>
             )}
-            <button type="button" onClick={() => setRecovery(!recovery)}>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                setFormError("");
+                setRecovery(!recovery);
+              }}
+            >
               {recovery ? "Back to sign in" : "Forgot password?"}
             </button>
           </form>

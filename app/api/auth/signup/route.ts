@@ -1,0 +1,84 @@
+import { NextRequest, NextResponse } from "next/server";
+import { createClient } from "@supabase/supabase-js";
+import { checkRateLimitAsync, clientIp } from "../../../../lib/rate-limit";
+import { hosted, transaction } from "../../../../lib/db";
+
+export const dynamic = "force-dynamic";
+
+export async function POST(r: NextRequest) {
+  try {
+    const ip = clientIp(r);
+    if (!(await checkRateLimitAsync(`signup:${ip}`, 10, 60_000))) {
+      return NextResponse.json(
+        { error: "Too many sign-up attempts. Please wait a minute and try again." },
+        { status: 429 },
+      );
+    }
+
+    if (
+      !process.env.NEXT_PUBLIC_SUPABASE_URL ||
+      !process.env.SUPABASE_SERVICE_ROLE_KEY
+    ) {
+      return NextResponse.json(
+        { error: "Account registration is not configured on this server." },
+        { status: 503 },
+      );
+    }
+
+    const body = await r.json();
+    const email = String(body?.email || "").trim().toLowerCase();
+    const password = String(body?.password || "");
+
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return NextResponse.json(
+        { error: "Please enter a valid email address." },
+        { status: 400 },
+      );
+    }
+    if (password.length < 8) {
+      return NextResponse.json(
+        { error: "Password must be at least 8 characters long." },
+        { status: 400 },
+      );
+    }
+
+    const supa = createClient(
+      process.env.NEXT_PUBLIC_SUPABASE_URL,
+      process.env.SUPABASE_SERVICE_ROLE_KEY,
+    );
+
+    const { data, error } = await supa.auth.admin.createUser({
+      email,
+      password,
+      email_confirm: true,
+    });
+
+    if (error) {
+      const msg = error.message || "Unable to create account.";
+      if (/already been registered|already exists/i.test(msg)) {
+        return NextResponse.json(
+          { error: "An account with this email already exists. Please sign in instead." },
+          { status: 409 },
+        );
+      }
+      return NextResponse.json({ error: msg }, { status: 400 });
+    }
+
+    if (hosted && data.user?.id) {
+      await transaction(async (db) => {
+        await db.query(
+          "insert into adoption.accounts(id,email) values($1,$2) on conflict(id) do update set email=excluded.email",
+          [data.user!.id, email],
+        );
+      });
+    }
+
+    return NextResponse.json({ ok: true, id: data.user?.id });
+  } catch (e: any) {
+    console.error("Signup failed", e?.message || e);
+    return NextResponse.json(
+      { error: "Unable to create account right now. Please try again." },
+      { status: 500 },
+    );
+  }
+}
