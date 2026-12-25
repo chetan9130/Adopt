@@ -82,6 +82,7 @@ export const adminSections: Record<string, string> = {
 /** Reachable pages that search engines should skip. */
 export const privatePages: Record<string, string> = {
   "/signin": "Sign in",
+  "/signup": "Create account",
   "/reset-password": "Choose a new password",
   "/unsubscribe": "Unsubscribe",
   "/dashboard": "Dashboard",
