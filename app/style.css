@@ -4036,3 +4036,314 @@ a.crumb,
     padding: 18px 16px 36px;
   }
 }
+
+/* Executive Split Admin Login Page */
+.execLoginShell {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background-color: #fdfcf9;
+  background-image:
+    radial-gradient(620px 360px at 8% 12%, rgba(200, 87, 16, 0.08), transparent 65%),
+    radial-gradient(620px 360px at 92% 92%, rgba(215, 31, 48, 0.07), transparent 65%),
+    linear-gradient(to right, rgba(35, 35, 32, 0.035) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(35, 35, 32, 0.035) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 34px 34px, 34px 34px;
+  color: var(--ink);
+}
+.execLoginTopRule {
+  height: 4px;
+  width: 100%;
+  background: linear-gradient(90deg, var(--red) 0%, var(--orange) 100%);
+}
+.execLoginHeader {
+  width: min(1320px, 92%);
+  margin: 0 auto;
+  padding: 20px 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.execLoginBrand {
+  display: inline-flex;
+  align-items: center;
+}
+.execLoginBrand img {
+  height: 24px;
+  width: auto;
+  display: block;
+}
+.execLoginStatus {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 750;
+  color: #374151;
+}
+.execLoginLiveDot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #10b981;
+  box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.18);
+}
+.execLoginSep,
+.execLoginVer {
+  color: #9ca3af;
+  font-weight: 700;
+}
+.execLoginGrid {
+  flex: 1;
+  width: min(1080px, 92%);
+  margin: 0 auto;
+  padding: clamp(24px, 4vw, 52px) 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(340px, 430px);
+  gap: clamp(32px, 5vw, 72px);
+  align-items: center;
+}
+.execLoginIntro {
+  min-width: 0;
+}
+.execEnginePill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  background: #fff7ed;
+  border: 1px solid #fed7aa;
+  color: var(--orange);
+  font-size: 12.5px;
+  font-weight: 850;
+  padding: 6px 14px;
+  border-radius: 999px;
+  margin-bottom: 20px;
+}
+.execLoginIntro h1 {
+  font-size: clamp(32px, 3.6vw, 46px);
+  font-weight: 950;
+  letter-spacing: -0.035em;
+  line-height: 1.08;
+  color: #111317;
+  margin: 0 0 16px;
+}
+.execIntroLead {
+  font-size: 15.5px;
+  line-height: 1.6;
+  color: #5b554f;
+  max-width: 480px;
+  margin: 0 0 26px;
+}
+.execFeatureRow {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin-bottom: 22px;
+}
+.execFeatureCard {
+  background: rgba(255, 255, 255, 0.88);
+  border: 1px solid #ece5dc;
+  border-radius: 14px;
+  padding: 15px 16px;
+  box-shadow: 0 2px 10px rgba(35, 35, 32, 0.04);
+}
+.execFeatureCard strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13.5px;
+  font-weight: 850;
+  color: var(--orange);
+  margin-bottom: 5px;
+}
+.execFeatureCard p {
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--muted);
+  margin: 0;
+}
+.execIntroTrust {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13.5px;
+  font-weight: 650;
+  color: #4b5563;
+  margin: 0;
+}
+.execIntroTrust svg {
+  color: #10b981;
+  flex-shrink: 0;
+}
+.execLoginCardCol {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 18px;
+}
+.execLoginCard {
+  position: relative;
+  width: 100%;
+  background: #ffffff;
+  border: 1px solid #ece6dd;
+  border-radius: 22px;
+  padding: 28px 30px 26px;
+  overflow: hidden;
+  box-shadow:
+    0 22px 50px rgba(35, 35, 32, 0.09),
+    0 3px 10px rgba(35, 35, 32, 0.04);
+}
+.execCardTopAccent {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 5px;
+  background: linear-gradient(90deg, var(--red) 0%, var(--orange) 100%);
+}
+.execCardHeadRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.execConsoleTag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: #fff7ed;
+  border: 1px solid #fed7aa;
+  color: var(--orange);
+  font-size: 10.5px;
+  font-weight: 900;
+  letter-spacing: 0.07em;
+  padding: 4px 10px;
+  border-radius: 999px;
+}
+.execSslTag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #6b7280;
+}
+.execSslTag i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #10b981;
+  display: inline-block;
+}
+.execLoginCard h2 {
+  font-size: 27px;
+  font-weight: 950;
+  letter-spacing: -0.03em;
+  color: #111317;
+  margin: 0 0 6px;
+}
+.execCardSub {
+  font-size: 13.5px;
+  line-height: 1.48;
+  color: var(--muted);
+  margin: 0 0 20px;
+}
+.execLoginForm {
+  display: grid;
+  gap: 15px;
+}
+.execSessionNote {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #9ca3af;
+}
+.execLoginSubmit {
+  width: 100%;
+  border-radius: 12px;
+  padding: 13px 18px;
+  font-size: 15px;
+  font-weight: 850;
+  margin-top: 4px;
+  box-shadow: 0 8px 22px rgba(215, 31, 48, 0.24);
+}
+.execCardTrust {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #8f877e;
+  margin: 18px 0 0;
+}
+.execCardTrust svg {
+  color: #10b981;
+  flex-shrink: 0;
+}
+.execLoginDemo {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid #f0eae1;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.execReturnLink {
+  font-size: 13.5px;
+  font-weight: 750;
+  color: #5b554f;
+}
+.execReturnLink:hover {
+  color: var(--red);
+  text-decoration: none;
+}
+.execLoginFooter {
+  width: min(1320px, 92%);
+  margin: 0 auto;
+  padding: 16px 0 22px;
+  border-top: 1px solid #ece6dd;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  font-size: 12px;
+  color: #7c756d;
+  background: transparent;
+}
+.execFooterMeta {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+@media (max-width: 900px) {
+  .execLoginGrid {
+    grid-template-columns: 1fr;
+    gap: 28px;
+    padding-top: 16px;
+  }
+  .execLoginIntro {
+    text-align: center;
+  }
+  .execIntroLead {
+    margin-inline: auto;
+  }
+  .execFeatureRow {
+    text-align: left;
+  }
+}
+@media (max-width: 520px) {
+  .execFeatureRow {
+    grid-template-columns: 1fr;
+  }
+  .execLoginCard {
+    padding: 24px 20px;
+  }
+}

@@ -98,95 +98,186 @@ export function AdminLogin({ demo, onSuccess }: { demo: boolean; onSuccess: () =
   };
 
   return (
-    <div className="adminLoginPage">
-      <div className="adminLoginCard">
-        <div className="adminLoginLogoPill">
+    <div className="execLoginShell">
+      <div className="execLoginTopRule" aria-hidden="true" />
+
+      <header className="execLoginHeader">
+        <Link href="/" className="execLoginBrand" aria-label="AdoptDontShop.com home">
           <img src="/media/logo.png" alt="AdoptDontShop.com" />
+        </Link>
+        <div className="execLoginStatus">
+          <span className="execLoginLiveDot" />
+          <span>Production Live</span>
+          <span className="execLoginSep">·</span>
+          <span className="execLoginVer">v2.4.0</span>
         </div>
+      </header>
 
-        <h1>Executive Admin Sign In</h1>
-        <p className="adminLoginSub">
-          Restricted access for authorized moderators and administrators. Protected by 5-attempt lockout &amp; 60-minute session timeout.
-        </p>
+      <main className="execLoginGrid">
+        <section className="execLoginIntro">
+          <span className="execEnginePill">
+            <ShieldCheck size={14} /> AdoptDontShop Executive Engine
+          </span>
+          <h1>
+            Enterprise Control &amp; Shelter Operations CMS
+          </h1>
+          <p className="execIntroLead">
+            Centralized administrative gateway for adoptable pet listings,
+            verified rescue partners, adoption &amp; foster workflows, and live
+            site content distribution.
+          </p>
 
-        {err && (
-          <div className="adminLoginError" role="alert">
-            <AlertTriangle size={16} />
-            <span>{err}</span>
-          </div>
-        )}
-
-        <form className="adminLoginForm" onSubmit={submit}>
-          <label className="adminField">
-            <span>Admin email</span>
-            <input
-              type="email"
-              name="email"
-              required
-              autoComplete="username"
-              placeholder="admin@adoptdontshop.com"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-            />
-          </label>
-
-          <label className="adminField">
-            <span>Password</span>
-            <div className="adminPwWrap">
-              <input
-                type={showPw ? "text" : "password"}
-                name="password"
-                required
-                autoComplete="current-password"
-                placeholder="Enter your password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-              />
-              <button
-                type="button"
-                className="adminPwToggle"
-                aria-label={showPw ? "Hide password" : "Show password"}
-                onClick={() => setShowPw(!showPw)}
-              >
-                {showPw ? <EyeOff size={16} /> : <Eye size={16} />}
-              </button>
+          <div className="execFeatureRow">
+            <div className="execFeatureCard">
+              <strong>
+                <PawPrint size={15} /> Live Pet &amp; Rescue Catalog
+              </strong>
+              <p>
+                Real-time listing moderation, urgent deadlines, and partner
+                shelter verification.
+              </p>
             </div>
-          </label>
+            <div className="execFeatureCard">
+              <strong>
+                <FileCheck2 size={15} /> Adoption Pipeline Engine
+              </strong>
+              <p>
+                End-to-end application tracking, meeting coordination, and
+                immutable audit trails.
+              </p>
+            </div>
+          </div>
 
-          <button
-            type="submit"
-            disabled={busy}
-            className="adminBtn primary adminLoginSubmit"
-          >
-            <Lock size={15} />
-            {busy ? "Verifying…" : "Sign in to Admin Console"}
-          </button>
-        </form>
+          <p className="execIntroTrust">
+            <CheckCircle2 size={16} />
+            <span>Role authorization with cryptographic session signatures.</span>
+          </p>
+        </section>
 
-        <div className="adminLoginFoot">
-          {demo && (
-            <p>
-              Local demo:{" "}
-              {["Administrator", "Moderator"].map((r, i) => (
-                <button
-                  key={r}
-                  type="button"
-                  className="adminBtn"
-                  onClick={() =>
-                    api({ action: "demo", role: 4 + i })
-                      .then(onSuccess)
-                      .catch((e) => setErr(e.message))
-                  }
-                >
-                  {r}
-                </button>
-              ))}
+        <section className="execLoginCardCol">
+          <div className="execLoginCard">
+            <div className="execCardTopAccent" aria-hidden="true" />
+            <div className="execCardHeadRow">
+              <span className="execConsoleTag">
+                <Lock size={12} /> ADMIN CONSOLE
+              </span>
+              <span className="execSslTag">
+                <i /> 256-bit SSL
+              </span>
+            </div>
+
+            <h2>Executive Sign In</h2>
+            <p className="execCardSub">
+              Enter administrator credentials to manage pets, shelters, and
+              adoptions.
             </p>
-          )}
-          <Link href="/signin">Member sign in</Link> ·{" "}
-          <Link href="/">Back to Adopt Don’t Shop</Link>
+
+            {err && (
+              <div className="adminLoginError" role="alert">
+                <AlertTriangle size={16} />
+                <span>{err}</span>
+              </div>
+            )}
+
+            <form className="execLoginForm" onSubmit={submit}>
+              <label className="authField">
+                <span className="authLabel">ADMINISTRATOR EMAIL</span>
+                <span className="authInputWrap">
+                  <Mail size={16} />
+                  <input
+                    type="email"
+                    name="email"
+                    required
+                    autoComplete="username"
+                    placeholder="admin@adoptdontshop.com"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                  />
+                </span>
+              </label>
+
+              <label className="authField">
+                <span className="authLabelRow">
+                  <span className="authLabel">MASTER PASSWORD</span>
+                  <span className="execSessionNote">1-Hour Session</span>
+                </span>
+                <span className="authInputWrap">
+                  <Lock size={16} />
+                  <input
+                    type={showPw ? "text" : "password"}
+                    name="password"
+                    required
+                    autoComplete="current-password"
+                    placeholder="••••••••••••"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                  />
+                  <button
+                    type="button"
+                    className="authEyeBtn"
+                    aria-label={showPw ? "Hide password" : "Show password"}
+                    onClick={() => setShowPw(!showPw)}
+                  >
+                    {showPw ? <EyeOff size={16} /> : <Eye size={16} />}
+                  </button>
+                </span>
+              </label>
+
+              <button
+                type="submit"
+                disabled={busy}
+                className="red execLoginSubmit"
+              >
+                {busy ? "Verifying Credentials…" : "Sign In to Management Console"}
+                {!busy && <ArrowRight size={16} />}
+              </button>
+            </form>
+
+            <p className="execCardTrust">
+              <ShieldCheck size={14} />
+              Encrypted TLS session · Rate limited · Audit logged
+            </p>
+
+            {demo && (
+              <div className="execLoginDemo">
+                <span>Local demo:</span>
+                {["Administrator", "Moderator"].map((r, i) => (
+                  <button
+                    key={r}
+                    type="button"
+                    className="adminBtn"
+                    onClick={() =>
+                      api({ action: "demo", role: 4 + i })
+                        .then(onSuccess)
+                        .catch((e) => setErr(e.message))
+                    }
+                  >
+                    {r}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <Link href="/" className="execReturnLink">
+            ← Return to AdoptDontShop.com
+          </Link>
+        </section>
+      </main>
+
+      <footer className="execLoginFooter">
+        <span>
+          © {new Date().getFullYear()} AdoptDontShop.com. All rights reserved.
+          Executive Management System.
+        </span>
+        <div className="execFooterMeta">
+          <span>SSL 256-Bit</span>
+          <span>·</span>
+          <span>Zero Trust Architecture</span>
+          <span>·</span>
+          <span>Audit Logged</span>
         </div>
-      </div>
+      </footer>
     </div>
   );
 }
