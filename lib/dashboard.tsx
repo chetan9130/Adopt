@@ -3,15 +3,19 @@ import { useState, useEffect } from "react";
 import ListingPreview from "./listing-preview";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { api, upload, download, formData, postal } from "./client";
+import { api, upload, download, formData, localInput, postal } from "./client";
 import { FilterFields, Select } from "./browse";
+import { AccountData, Completion, Messages, Volunteering } from "./community-ui";
+import { currency } from "./region";
 export function Listing({
   orgs,
   pet,
   done,
   action,
   message,
+  admin = false,
 }: {
+  admin?: boolean;
   orgs: any[];
   pet: any;
   done: any;
@@ -19,6 +23,7 @@ export function Listing({
   message: any;
 }) {
   const [busy, setBusy] = useState(false);
+  const [org, setOrg] = useState("");
   const [existingPhotos, setExistingPhotos] = useState<string[]>(
     pet?.photos || [],
   );
@@ -51,12 +56,22 @@ export function Listing({
                 ...values,
                 id: pet?.id,
                 action: "listing",
+                asAdmin: admin,
+                deadline: values.deadline
+                  ? new Date(values.deadline).toISOString()
+                  : null,
                 submit,
                 photos,
                 needs: fd.has("needs"),
                 compat: fd.getAll("compat"),
               },
-              submit ? "Listing sent for review." : "Draft saved.",
+              admin && pet
+                ? "Listing updated."
+                : admin && submit
+                  ? "Pet added and published."
+                  : submit
+                    ? "Listing sent for review."
+                    : "Draft saved.",
             )
           )
             done();
@@ -67,7 +82,7 @@ export function Listing({
         }
       }}
     >
-      <h2 className="full">{pet ? "Edit listing" : "List a pet"}</h2>
+      <h2 className="full">{pet ? "Edit listing" : admin ? "Add a pet" : "List a pet"}</h2>
       {[
         ["name", "Pet name"],
         ["breed", "Breed"],
@@ -103,7 +118,7 @@ export function Listing({
       {!pet && (
         <label>
           Listing source
-          <select name="org">
+          <select name="org" value={org} onChange={(e) => setOrg(e.target.value)}>
             <option value="">Private owner</option>
             {orgs.map((o) => (
               <option key={o.id} value={o.id}>
@@ -113,16 +128,18 @@ export function Listing({
           </select>
         </label>
       )}
+      {admin && !pet && !org && (
+        <label>
+          Owner’s account email (leave empty to list it yourself)
+          <input name="owner_email" type="email" />
+        </label>
+      )}
       <label>
         Reviewed urgent deadline, if applicable
         <input
           type="datetime-local"
           name="deadline"
-          defaultValue={
-            pet?.deadline
-              ? new Date(pet.deadline).toISOString().slice(0, 16)
-              : ""
-          }
+          defaultValue={localInput(pet?.deadline)}
         />
       </label>
       {["lat", "lon"].map((k, i) => (
@@ -138,6 +155,44 @@ export function Listing({
           />
         </label>
       ))}
+      {[
+        ["vaccinated", "Vaccinated"],
+        ["sterilized", "Spayed or neutered"],
+        ["house_trained", "House-trained"],
+        ["mixed", "Mixed breed"],
+      ].map(([k, l]) => (
+        <Select
+          key={k}
+          name={k}
+          label={l}
+          items={["Yes", "No"]}
+          value={pet?.[k] === true ? "Yes" : pet?.[k] === false ? "No" : ""}
+          empty="Not sure"
+        />
+      ))}
+      <Select
+        name="energy"
+        label="Energy level"
+        items={["Low", "Medium", "High"]}
+        value={pet?.energy}
+        empty="Not sure"
+      />
+      <label>
+        Weight (kg), if known
+        <input name="weight_kg" type="number" min="0" step="0.1" defaultValue={pet?.weight_kg ?? ""} />
+      </label>
+      <label>
+        Adoption fee ({currency}), if any
+        <input name="fee" type="number" min="0" step="0.01" defaultValue={pet?.fee_cents ? pet.fee_cents / 100 : ""} />
+      </label>
+      <label className="full">
+        Reason for rehoming (shown publicly)
+        <textarea name="rehome_reason" defaultValue={pet?.rehome_reason} />
+      </label>
+      <label className="full">
+        The home this pet needs
+        <textarea name="requirements" defaultValue={pet?.requirements} />
+      </label>
       <label className="full">
         Pet story
         <textarea required name="story" defaultValue={pet?.story} />
@@ -208,23 +263,46 @@ export function Listing({
           multiple
         />
       </label>
-      <div className="actions full">
-        <button disabled={busy} value="draft">
-          Save draft
-        </button>
-        <button disabled={busy} className="red" value="submit">
-          Submit for review
-        </button>
-      </div>
+      <p className="full">
+        By submitting, you confirm that you may rehome this pet, the information is
+        accurate and you will follow the{" "}
+        <Link href="/guidelines">adoption guidelines</Link>.
+      </p>
+      {admin && pet ? (
+        <div className="actions full">
+          <button disabled={busy} className="red" value="submit">
+            Save changes
+          </button>
+          <button type="button" onClick={done}>
+            Cancel
+          </button>
+        </div>
+      ) : (
+        <div className="actions full">
+          <button disabled={busy} value="draft">
+            Save draft
+          </button>
+          <button disabled={busy} className="red" value="submit">
+            {busy ? "Saving…" : admin ? "Publish now" : "Submit for review"}
+          </button>
+          {admin && (
+            <button type="button" onClick={done}>
+              Cancel
+            </button>
+          )}
+        </div>
+      )}
     </form>
   );
 }
-function Workflow({
+export function Workflow({
   a,
+  d,
   events,
   action,
   message,
 }: {
+  d: any;
   a: any;
   events: any[];
   action: any;
@@ -234,24 +312,43 @@ function Workflow({
   const caregiver = a.caregiver;
   const options: Record<string, string[]> = caregiver
     ? {
-        submitted: ["requestInfo", "meeting", "decline"],
-        reviewing: ["requestInfo", "meeting", "decline"],
+        submitted: ["requestInfo", "shortlist", "meeting", "decline"],
+        reviewing: ["requestInfo", "shortlist", "meeting", "decline"],
+        shortlisted: ["requestInfo", "meeting", "decline"],
+        "home verification": ["accept", "decline"],
         "info requested": ["decline"],
         "meeting proposed": ["meeting", "cancelMeeting", "decline"],
-        "meeting confirmed": ["accept", "meeting", "cancelMeeting", "decline"],
+        "meeting confirmed": ["accept", "homeCheck", "meeting", "cancelMeeting", "decline"],
         accepted: ["handover"],
         withdrawn: ["reopen"],
       }
     : {
         submitted: ["withdraw"],
         reviewing: ["withdraw"],
+        shortlisted: ["withdraw"],
+        "home verification": ["withdraw"],
         "info requested": ["respond", "withdraw"],
         "meeting proposed": ["confirm", "cancelMeeting", "withdraw"],
         "meeting confirmed": ["cancelMeeting", "withdraw"],
         accepted: ["withdraw"],
       };
+  // An administrator can also record what the applicant decided, for example by phone.
+  if (a.adminView)
+    for (const [status, steps] of Object.entries({
+      submitted: ["withdraw"],
+      reviewing: ["withdraw"],
+      shortlisted: ["withdraw"],
+      "home verification": ["withdraw"],
+      "info requested": ["respond", "withdraw"],
+      "meeting proposed": ["confirm", "withdraw"],
+      "meeting confirmed": ["withdraw"],
+      accepted: ["withdraw"],
+    }))
+      options[status].push(...steps);
   const names: Record<string, string> = {
     requestInfo: "Request information",
+    shortlist: "Shortlist",
+    homeCheck: "Start home check",
     meeting: "Propose / reschedule meeting",
     cancelMeeting: "Cancel meeting",
     accept: "Accept applicant",
@@ -274,9 +371,9 @@ function Workflow({
       ? 4
       : a.status === "accepted"
         ? 3
-        : ["meeting proposed", "meeting confirmed"].includes(a.status)
+        : ["meeting proposed", "meeting confirmed", "home verification"].includes(a.status)
           ? 2
-          : ["reviewing", "info requested"].includes(a.status)
+          : ["reviewing", "info requested", "shortlisted"].includes(a.status)
             ? 1
             : a.status === "submitted"
               ? 0
@@ -354,6 +451,7 @@ function Workflow({
           Download agreement
         </button>
       )}
+      <Completion a={a} d={d} action={action} />
       {events.length > 0 && (
         <div>
           <small>
@@ -392,6 +490,7 @@ function Workflow({
                       ? new Date(vals.meeting).toISOString()
                       : null,
                     agreement: file?.size ? await upload(file, true) : null,
+                    paper: Boolean(a.adminView && file?.size),
                     action: mode,
                     id: a.id,
                   },
@@ -430,7 +529,9 @@ function Workflow({
           )}
           {mode === "handover" && (
             <label>
-              Adoption agreement (optional)
+              {a.adminView
+                ? "Signed paper agreement (needed unless both people accepted online)"
+                : "Adoption agreement (optional)"}
               <input
                 name="agreement"
                 type="file"
@@ -449,13 +550,306 @@ function Workflow({
     </article>
   );
 }
+/** Team members, permissions and invitations for one organization. */
+export function Team({ o, d, action }: { o: any; d: any; action: any }) {
+  return (
+    <>
+      <form
+        className="actions"
+        onSubmit={(e) => {
+          e.preventDefault();
+          const f = e.currentTarget;
+          const vals = formData(f);
+          const fd = new FormData(f);
+          action(
+            {
+              action: "inviteStaff",
+              org: o.id,
+              email: vals.email,
+              role: vals.role || "staff",
+              can_manage_pets: fd.has("can_manage_pets"),
+              can_manage_apps: fd.has("can_manage_apps"),
+              can_manage_team: fd.has("can_manage_team"),
+            },
+            "Team invitation sent.",
+          );
+          f.reset();
+        }}
+      >
+        <label>
+          Invite email
+          <input name="email" type="email" required />
+        </label>
+        <label>
+          Role
+          <select name="role" defaultValue="staff">
+            <option value="staff">Staff</option>
+            <option value="manager">Manager</option>
+          </select>
+        </label>
+        <label className="check">
+          <input
+            type="checkbox"
+            name="can_manage_pets"
+            defaultChecked
+          />
+          Pets
+        </label>
+        <label className="check">
+          <input
+            type="checkbox"
+            name="can_manage_apps"
+            defaultChecked
+          />
+          Applications
+        </label>
+        <label className="check">
+          <input type="checkbox" name="can_manage_team" />
+          Team
+        </label>
+        <button>Send invite</button>
+      </form>
+      {(d.invites || [])
+        .filter((inv: any) => inv.org === o.id)
+        .map((inv: any) => (
+          <div className="actions" key={inv.id}>
+            <span>
+              Pending invite: {inv.email} ({inv.role})
+            </span>
+            <button
+              onClick={() =>
+                action(
+                  { action: "revokeInvite", id: inv.id },
+                  "Invite revoked.",
+                )
+              }
+            >
+              Revoke invite
+            </button>
+          </div>
+        ))}
+      {d.staff
+        .filter((s: any) => s.org === o.id)
+        .map((s: any) => (
+          <form
+            className="actions"
+            key={s.person}
+            onSubmit={(e) => {
+              e.preventDefault();
+              const vals = formData(e.currentTarget);
+              const fd = new FormData(e.currentTarget);
+              action(
+                {
+                  action: "updateStaff",
+                  org: o.id,
+                  person: s.person,
+                  role: vals.role,
+                  can_manage_pets: fd.has("can_manage_pets"),
+                  can_manage_apps: fd.has("can_manage_apps"),
+                  can_manage_team: fd.has("can_manage_team"),
+                },
+                "Staff permissions updated.",
+              );
+            }}
+          >
+            <span>{s.email || s.person}</span>
+            <select name="role" defaultValue={s.role || "staff"}>
+              <option value="staff">Staff</option>
+              <option value="manager">Manager</option>
+            </select>
+            <label className="check">
+              <input
+                type="checkbox"
+                name="can_manage_pets"
+                defaultChecked={s.can_manage_pets !== false}
+              />
+              Pets
+            </label>
+            <label className="check">
+              <input
+                type="checkbox"
+                name="can_manage_apps"
+                defaultChecked={s.can_manage_apps !== false}
+              />
+              Apps
+            </label>
+            <label className="check">
+              <input
+                type="checkbox"
+                name="can_manage_team"
+                defaultChecked={Boolean(s.can_manage_team)}
+              />
+              Team
+            </label>
+            <button>Save</button>
+            <button
+              type="button"
+              onClick={() =>
+                action(
+                  {
+                    action: "removeStaff",
+                    org: o.id,
+                    person: s.person,
+                  },
+                  "Staff membership removed.",
+                )
+              }
+            >
+              Remove staff
+            </button>
+          </form>
+        ))}
+    </>
+  );
+}
+/** Registers a shelter. An administrator's entry is approved straight away. */
+export function ShelterForm({
+  admin = false,
+  action,
+  message,
+  done,
+}: {
+  admin?: boolean;
+  action: any;
+  message: any;
+  done?: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  return (
+    <form
+      className="panel formGrid"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        const f = e.currentTarget,
+          v = formData(f),
+          file = new FormData(f).get("verification") as File;
+        setBusy(true);
+        try {
+          if (
+            await action(
+              {
+                ...v,
+                action: "organization",
+                asAdmin: admin,
+                verification: file?.size ? await upload(file, true) : null,
+              },
+              admin ? "Shelter added and approved." : "Organization submitted for approval.",
+            )
+          ) {
+            f.reset();
+            done?.();
+          }
+        } catch (err: any) {
+          message(err.message);
+        } finally {
+          setBusy(false);
+        }
+      }}
+    >
+      <h2>{admin ? "Add a shelter or rescue" : "Register a shelter or rescue"}</h2>
+      <label>
+        Organization name
+        <input required name="name" />
+      </label>
+      <label>
+        About your organization
+        <textarea required name="description" />
+      </label>
+      {admin && (
+        <>
+          <label>
+            Shelter city
+            <input name="city" />
+          </label>
+          <label>
+            Website
+            <input name="website" />
+          </label>
+          <label>
+            Owner’s account email (leave empty to own it yourself)
+            <input name="owner_email" type="email" />
+          </label>
+        </>
+      )}
+      <label>
+        Private verification document
+        <input
+          type="file"
+          name="verification"
+          accept="application/pdf,image/jpeg,image/png"
+        />
+      </label>
+      <div className="actions">
+        <button className="orange" disabled={busy}>
+          {busy ? "Saving…" : admin ? "Add shelter" : "Submit for approval"}
+        </button>
+        {done && (
+          <button type="button" onClick={done}>
+            Cancel
+          </button>
+        )}
+      </div>
+    </form>
+  );
+}
+/** Side-by-side view when several people have applied for one pet. */
+function Compare({ applications }: { applications: any[] }) {
+  const open = applications.filter(
+    (a) =>
+      a.caregiver &&
+      !["withdrawn", "closed", "declined", "completed"].includes(a.status),
+  );
+  const pets = [...new Set(open.map((a) => a.pet))]
+    .map((pet) => open.filter((a) => a.pet === pet))
+    .filter((group) => group.length > 1);
+  return pets.map((group) => (
+    <details className="panel" key={group[0].pet}>
+      <summary>
+        Compare {group.length} applicants for {group[0].name}
+      </summary>
+      <div className="scrollX">
+        <table className="compare">
+          <thead>
+            <tr>
+              {["Applicant", "Status", "Home", "Own or rent", "Other pets or children", "Message"].map(
+                (h) => (
+                  <th key={h} scope="col">
+                    {h}
+                  </th>
+                ),
+              )}
+            </tr>
+          </thead>
+          <tbody>
+            {group.map((a) => (
+              <tr key={a.id}>
+                <th scope="row">
+                  <a href={"#record-" + a.id}>
+                    {a.applicant_details?.full_name || "Applicant"}
+                  </a>
+                </th>
+                <td>{a.status}</td>
+                <td>{a.applicant_details?.housing || "Not given"}</td>
+                <td>{a.applicant_details?.own_or_rent || "Not given"}</td>
+                <td>{a.applicant_details?.other_pets || "Not given"}</td>
+                <td>{a.message}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </details>
+  ));
+}
 export function Dashboard({
+  onDeleted,
   path,
   version,
   action,
   message,
   card,
 }: {
+  onDeleted: () => void;
   path: string;
   version: number;
   action: any;
@@ -490,17 +884,19 @@ export function Dashboard({
   const isMod = Boolean(
     d.user.admin || d.user.role === "admin" || d.user.role === "moderator",
   );
+  const isAdmin = Boolean(d.user.admin || d.user.role === "admin");
   const tabs = [
     "Overview",
     "Profile",
     "Favorites",
     "Saved searches",
     "Applications",
+    "Messages",
     "Listings",
     "Create listing",
     "Organization",
+    "Volunteering",
     "Inbox",
-    ...(isMod ? ["Admin review"] : []),
   ];
   const list = (
     arr: any[],
@@ -513,16 +909,12 @@ export function Dashboard({
         <div>
           <small className="crumb">{d.user.email}</small>
           <h1>
-            {isMod
-              ? "Admin dashboard"
-              : owned.length
-                ? "Shelter dashboard"
-                : "My dashboard"}
+            {owned.length ? "Shelter dashboard" : "My dashboard"}
           </h1>
         </div>
         {isMod && (
           <Link className="red" href="/admin">
-            Open full Admin dashboard
+            Open admin dashboard
           </Link>
         )}
       </div>
@@ -560,6 +952,21 @@ export function Dashboard({
               </button>
             ))}
           </div>
+          {d.applications
+            .filter((a: any) => a.meeting && Date.parse(a.meeting) > Date.now())
+            .sort((a: any, b: any) => Date.parse(a.meeting) - Date.parse(b.meeting))
+            .map((a: any, i: number) => (
+              <div key={a.id}>
+                {i === 0 && <h2>Upcoming meetings</h2>}
+                <div className="record">
+                  <small className="pill">{a.status}</small>
+                  <h3>{a.name}</h3>
+                  <p>
+                    {new Date(a.meeting).toLocaleString()} · {a.details}
+                  </p>
+                </div>
+              </div>
+            ))}
           <h2>My listings</h2>
           <div className="resultGrid">
             {d.pets
@@ -605,6 +1012,33 @@ export function Dashboard({
             <input name="phone" defaultValue={d.user.phone || ""} />
           </label>
           <label>
+            {postal}
+            <input name="postal" defaultValue={d.user.postal || ""} />
+          </label>
+          <p>We use these details to fill in your adoption applications.</p>
+          <Select
+            name="housing"
+            label="Living space"
+            value={d.user.housing}
+            items={["House with fenced yard", "House without fenced yard", "Apartment / Condo", "Other"]}
+            empty="Select…"
+          />
+          <Select
+            name="own_or_rent"
+            label="Own or rent?"
+            value={d.user.own_or_rent}
+            items={["Own", "Rent (pets allowed)", "Living with family"]}
+            empty="Select…"
+          />
+          <label>
+            Other pets or children at home
+            <input name="other_pets" defaultValue={d.user.other_pets || ""} />
+          </label>
+          <label>
+            Experience with pets
+            <textarea name="experience" defaultValue={d.user.experience || ""} />
+          </label>
+          <label>
             About you
             <textarea name="bio" defaultValue={d.user.bio || ""} />
           </label>
@@ -628,6 +1062,10 @@ export function Dashboard({
           <button className="red">Save profile</button>
         </form>
       )}
+      {tab === "Profile" && <AccountData message={message} onDeleted={onDeleted} />}
+      {tab === "Messages" && <Messages d={d} action={action} />}
+      {tab === "Volunteering" && <Volunteering d={d} orgs={owned} action={action} />}
+      {tab === "Applications" && <Compare applications={d.applications} />}
       {tab === "Favorites" && (
         <div className="resultGrid">
           {list(d.favorites, card, "Your saved pets will appear here.")}
@@ -697,6 +1135,7 @@ export function Dashboard({
             <Workflow
               key={a.id + a.status}
               a={a}
+              d={d}
               events={(d.events || []).filter((e: any) => e.application === a.id)}
               action={action}
               message={message}
@@ -764,7 +1203,13 @@ export function Dashboard({
         )}
       {tab === "Create listing" && (
         <Listing
-          orgs={owned}
+          key={edit?.id || "new"}
+          admin={isAdmin && !edit}
+          orgs={
+            isAdmin && !edit
+              ? d.organizations.filter((o: any) => o.status === "approved")
+              : owned
+          }
           pet={edit}
           action={action}
           message={message}
@@ -844,200 +1289,12 @@ export function Dashboard({
                     </label>
                     <button>Save profile</button>
                   </form>
-                  <form
-                    className="actions"
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      const f = e.currentTarget;
-                      const vals = formData(f);
-                      const fd = new FormData(f);
-                      action(
-                        {
-                          action: "inviteStaff",
-                          org: o.id,
-                          email: vals.email,
-                          role: vals.role || "staff",
-                          can_manage_pets: fd.has("can_manage_pets"),
-                          can_manage_apps: fd.has("can_manage_apps"),
-                          can_manage_team: fd.has("can_manage_team"),
-                        },
-                        "Team invitation sent.",
-                      );
-                      f.reset();
-                    }}
-                  >
-                    <label>
-                      Invite email
-                      <input name="email" type="email" required />
-                    </label>
-                    <label>
-                      Role
-                      <select name="role" defaultValue="staff">
-                        <option value="staff">Staff</option>
-                        <option value="manager">Manager</option>
-                      </select>
-                    </label>
-                    <label className="check">
-                      <input
-                        type="checkbox"
-                        name="can_manage_pets"
-                        defaultChecked
-                      />
-                      Pets
-                    </label>
-                    <label className="check">
-                      <input
-                        type="checkbox"
-                        name="can_manage_apps"
-                        defaultChecked
-                      />
-                      Applications
-                    </label>
-                    <label className="check">
-                      <input type="checkbox" name="can_manage_team" />
-                      Team
-                    </label>
-                    <button>Send invite</button>
-                  </form>
-                  {(d.invites || [])
-                    .filter((inv: any) => inv.org === o.id)
-                    .map((inv: any) => (
-                      <div className="actions" key={inv.id}>
-                        <span>
-                          Pending invite: {inv.email} ({inv.role})
-                        </span>
-                        <button
-                          onClick={() =>
-                            action(
-                              { action: "revokeInvite", id: inv.id },
-                              "Invite revoked.",
-                            )
-                          }
-                        >
-                          Revoke invite
-                        </button>
-                      </div>
-                    ))}
-                  {d.staff
-                    .filter((s: any) => s.org === o.id)
-                    .map((s: any) => (
-                      <form
-                        className="actions"
-                        key={s.person}
-                        onSubmit={(e) => {
-                          e.preventDefault();
-                          const vals = formData(e.currentTarget);
-                          const fd = new FormData(e.currentTarget);
-                          action(
-                            {
-                              action: "updateStaff",
-                              org: o.id,
-                              person: s.person,
-                              role: vals.role,
-                              can_manage_pets: fd.has("can_manage_pets"),
-                              can_manage_apps: fd.has("can_manage_apps"),
-                              can_manage_team: fd.has("can_manage_team"),
-                            },
-                            "Staff permissions updated.",
-                          );
-                        }}
-                      >
-                        <span>{s.email || s.person}</span>
-                        <select name="role" defaultValue={s.role || "staff"}>
-                          <option value="staff">Staff</option>
-                          <option value="manager">Manager</option>
-                        </select>
-                        <label className="check">
-                          <input
-                            type="checkbox"
-                            name="can_manage_pets"
-                            defaultChecked={s.can_manage_pets !== false}
-                          />
-                          Pets
-                        </label>
-                        <label className="check">
-                          <input
-                            type="checkbox"
-                            name="can_manage_apps"
-                            defaultChecked={s.can_manage_apps !== false}
-                          />
-                          Apps
-                        </label>
-                        <label className="check">
-                          <input
-                            type="checkbox"
-                            name="can_manage_team"
-                            defaultChecked={Boolean(s.can_manage_team)}
-                          />
-                          Team
-                        </label>
-                        <button>Save</button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            action(
-                              {
-                                action: "removeStaff",
-                                org: o.id,
-                                person: s.person,
-                              },
-                              "Staff membership removed.",
-                            )
-                          }
-                        >
-                          Remove staff
-                        </button>
-                      </form>
-                    ))}
+                  <Team o={o} d={d} action={action} />
                 </>
               )}
             </div>
           ))}
-          <form
-            className="panel formGrid"
-            onSubmit={async (e) => {
-              e.preventDefault();
-              const f = e.currentTarget,
-                v = formData(f),
-                file = new FormData(f).get("verification") as File;
-              try {
-                if (
-                  await action(
-                    {
-                      ...v,
-                      action: "organization",
-                      verification: file?.size
-                        ? await upload(file, true)
-                        : null,
-                    },
-                    "Organization submitted for approval.",
-                  )
-                )
-                  f.reset();
-              } catch (err: any) {
-                message(err.message);
-              }
-            }}
-          >
-            <h2>Register a shelter or rescue</h2>
-            <label>
-              Organization name
-              <input required name="name" />
-            </label>
-            <label>
-              About your organization
-              <textarea required name="description" />
-            </label>
-            <label>
-              Private verification document
-              <input
-                type="file"
-                name="verification"
-                accept="application/pdf,image/jpeg,image/png"
-              />
-            </label>
-            <button className="orange">Submit for approval</button>
-          </form>
+          <ShelterForm admin={isAdmin} action={action} message={message} />
         </>
       )}
       {tab === "Inbox" && (
@@ -1074,108 +1331,6 @@ export function Dashboard({
               </div>
             ),
             "You’re all caught up.",
-          )}
-        </>
-      )}
-      {tab === "Admin review" && (
-        <>
-          <h2>Organization approvals</h2>
-          {list(
-            d.organizations.filter((o: any) => o.status === "pending"),
-            (o: any) => (
-              <div className="record" key={o.id}>
-                <h3>{o.name}</h3>
-                <p>{o.description}</p>
-                {o.verification && (
-                  <button
-                    onClick={() =>
-                      download(o.verification).catch((e) => message(e.message))
-                    }
-                  >
-                    Verification file
-                  </button>
-                )}
-                {[true, false].map((v) => (
-                  <button
-                    key={String(v)}
-                    onClick={() =>
-                      action(
-                        { action: "orgDecision", id: o.id, approve: v },
-                        "Review saved.",
-                      )
-                    }
-                  >
-                    {v ? "Approve" : "Decline"}
-                  </button>
-                ))}
-              </div>
-            ),
-            "No organizations awaiting review.",
-          )}
-          <h2>Listing moderation</h2>
-          {list(
-            d.review,
-            (p: any) => (
-              <div className="record" key={p.id}>
-                <h3>{p.name}</h3>
-                <p>
-                  {p.story} · {p.city}
-                </p>
-                <p>
-                  {p.deadline
-                    ? "Requested deadline: " +
-                      new Date(p.deadline).toLocaleString()
-                    : ""}
-                </p>
-                <div className="thumbs">
-                  {p.photos.map((s: string) => (
-                    <img src={s} key={s} alt={p.name} />
-                  ))}
-                </div>
-                {[true, false].map((v) => (
-                  <button
-                    key={String(v)}
-                    onClick={() =>
-                      action(
-                        { action: "listingDecision", id: p.id, approve: v },
-                        "Listing review saved.",
-                      )
-                    }
-                  >
-                    {v ? "Publish" : "Decline"}
-                  </button>
-                ))}
-              </div>
-            ),
-            "No listings awaiting review.",
-          )}
-          <h2>Reports</h2>
-          {list(
-            d.reports,
-            (r: any) => (
-              <div className="record" key={r.id}>
-                <Link href={"/pets/" + r.pet}>Reported pet</Link>
-                <p>{r.reason}</p>
-                <button
-                  onClick={() =>
-                    action({ action: "resolve", id: r.id }, "Report resolved.")
-                  }
-                >
-                  Resolve report
-                </button>
-              </div>
-            ),
-            "No open reports.",
-          )}
-          <h2>Audit history</h2>
-          {list(
-            d.audit,
-            (a: any) => (
-              <p key={a.id}>
-                {a.action} · {new Date(a.created).toLocaleString()} · {a.record}
-              </p>
-            ),
-            "No review activity yet.",
           )}
         </>
       )}

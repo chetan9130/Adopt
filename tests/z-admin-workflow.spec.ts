@@ -249,6 +249,10 @@ test("concurrent acceptance, duplicate applications, repeated handover, and emai
   const winnerId = winners[0];
 
   // Handover creates adoption record, closes other app, and rejects repeated handover
+  for (const role of [winnerId === app1 ? 1 : 5, 2]) {
+    await login(role);
+    await send({ action: "signAgreement", id: winnerId, name: "Test Person", consent: true });
+  }
   await send({ action: "handover", id: winnerId });
   await send({ action: "handover", id: winnerId }, false);
 

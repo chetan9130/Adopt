@@ -112,6 +112,10 @@ test("fix 2: moderators cannot change the status of an adopted pet", async ({
   await c.send({ action: "confirm", id: appId });
   await c.login(2);
   await c.send({ action: "accept", id: appId });
+  for (const role of [1, 2]) {
+    await c.login(role);
+    await c.send({ action: "signAgreement", id: appId, name: "Test Person", consent: true });
+  }
   expect((await c.send({ action: "handover", id: appId })).ok).toBe(true);
   await c.login(5);
   const reject = await c.send({

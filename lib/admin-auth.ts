@@ -62,7 +62,8 @@ export function signAdminToken(email: string): string {
 export function verifyAdminToken(
   token: string | undefined,
 ): { id: string; email: string } | null {
-  if (!token) return null;
+  // Without a configured secret the signature would be checked against an empty key.
+  if (!token || !adminAuthConfigured()) return null;
   const parts = token.split(".");
   if (parts.length !== 2) return null;
   const [payload, sig] = parts;

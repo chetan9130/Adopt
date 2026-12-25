@@ -38,7 +38,8 @@ export async function POST(r: NextRequest) {
     });
   }
   const authHeader = r.headers.get("authorization");
-  const isAdminConsole = !authHeader && user.id === ADMIN_ACCOUNT_ID;
+  // The admin cookie decides who this is, even when the browser also has a member session.
+  const isAdminConsole = user.id === ADMIN_ACCOUNT_ID;
   const supa = isAdminConsole
     ? createClient(
         process.env.NEXT_PUBLIC_SUPABASE_URL!,

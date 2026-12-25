@@ -1,15 +1,17 @@
 import { defineConfig } from "@playwright/test";
 import os from "node:os";
 import path from "node:path";
+// Set TEST_PORT to run spec files side by side, each with its own server and database.
+const port = process.env.TEST_PORT || "3207";
 export default defineConfig({
   testDir: "tests",
   expect: { timeout: 15000 },
   workers: 1,
   timeout: 90000,
-  use: { baseURL: "http://127.0.0.1:3207" },
+  use: { baseURL: `http://127.0.0.1:${port}` },
   webServer: {
-    command: "npm run start -- -H 127.0.0.1 -p 3207",
-    url: "http://127.0.0.1:3207",
+    command: "npm run start -- -H 127.0.0.1 -p " + port,
+    url: `http://127.0.0.1:${port}`,
     env: {
       DATABASE_URL: "",
       NEXT_PUBLIC_SUPABASE_URL: "",

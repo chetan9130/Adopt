@@ -14,7 +14,9 @@ import {
   requireValue,
   Problem,
 } from "../../../lib/platform";
+import { exportData } from "../../../lib/community";
 import { checkRateLimitAsync, clientIp } from "../../../lib/rate-limit";
+import { createClient } from "@supabase/supabase-js";
 
 export const dynamic = "force-dynamic";
 
@@ -24,6 +26,10 @@ const RATE_LIMITS: Record<string, [number, number]> = {
   apply: [25, 60_000],
   submitStory: [10, 60_000],
   donate: [20, 60_000],
+  message: [20, 60_000],
+  contact: [5, 60_000],
+  volunteer: [10, 60_000],
+  deleteAccount: [5, 60_000],
 };
 
 async function handle(r: NextRequest, post: boolean) {
@@ -69,19 +75,38 @@ async function handle(r: NextRequest, post: boolean) {
     }
 
     const data = await transaction(async (db) => {
-      if (hosted && user)
-        await db.query(
-          "insert into adoption.accounts(id,email) values($1,$2) on conflict(id) do update set email=excluded.email",
-          [user.id, user.email],
-        );
-      await scoped(db, user?.id || "");
+      await Promise.all([
+        hosted && user
+          ? db.query(
+              "insert into adoption.accounts(id,email) values($1,$2) on conflict(id) do update set email=excluded.email where accounts.email is distinct from excluded.email",
+              [user.id, user.email],
+            )
+          : null,
+        scoped(db, user?.id || ""),
+      ]);
       if (post) {
         await act(db, user?.id || "", b);
+        // Inside the transaction, so a failed sign-in removal also restores the data.
+        if (b.action === "deleteAccount" && hosted) {
+          const { error } = await createClient(
+            process.env.NEXT_PUBLIC_SUPABASE_URL!,
+            process.env.SUPABASE_SERVICE_ROLE_KEY!,
+          ).auth.admin.deleteUser(user!.id);
+          requireValue(
+            !error,
+            "Unable to delete your sign-in. Nothing was removed. Please try again.",
+            502,
+          );
+        }
         return { ok: true };
       }
       if (view === "dashboard") {
         requireValue(user, "Sign in to open your dashboard.", 401);
         return dashboard(db, user.id);
+      }
+      if (view === "export") {
+        requireValue(user, "Sign in to download your data.", 401);
+        return exportData(db, user.id);
       }
       if (view === "admin") {
         requireValue(user, "Sign in to open the admin dashboard.", 401);

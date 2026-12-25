@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { Resend } from "resend";
-import { transaction } from "../../../lib/db";
+import { hosted, transaction } from "../../../lib/db";
 import { identity, localRequest } from "../../../lib/session";
+import { queueReminders } from "../../../lib/community";
 
 export const dynamic = "force-dynamic";
 
@@ -10,11 +11,16 @@ async function processDelivery(r: NextRequest) {
     Boolean(process.env.CRON_SECRET) &&
     r.headers.get("authorization") === "Bearer " + process.env.CRON_SECRET;
 
-  let isLocalAdmin = false;
-  if (!hasCronAuth && localRequest(r)) {
+  // A signed-in administrator can run the queue from the admin panel. POST only, so a link
+  // cannot trigger it.
+  let isAdmin = false;
+  if (!hasCronAuth && r.method === "POST") {
+    const origin = r.headers.get("origin");
+    if (origin && new URL(origin).host !== r.headers.get("host"))
+      return new Response(null, { status: 403 });
     const user = await identity(r);
     if (user) {
-      isLocalAdmin = await transaction(async (db) => {
+      isAdmin = await transaction(async (db) => {
         const res = await db.query(
           "select (admin or role='admin') and not suspended as ok from adoption.accounts where id=$1",
           [user.id],
@@ -24,9 +30,24 @@ async function processDelivery(r: NextRequest) {
     }
   }
 
-  if (!hasCronAuth && !isLocalAdmin) {
+  const isLocalAdmin = isAdmin && localRequest(r);
+  if (!hasCronAuth && !isAdmin) {
     return new Response(null, { status: 403 });
   }
+
+  // Without this, a live site with no email service would mark every message as sent.
+  if (
+    hosted &&
+    process.env.EMAIL_TEST_MODE !== "true" &&
+    !(process.env.RESEND_API_KEY && process.env.EMAIL_FROM)
+  )
+    return NextResponse.json(
+      {
+        error:
+          "Email is not set up. Add RESEND_API_KEY and EMAIL_FROM. Queued messages are kept.",
+      },
+      { status: 503 },
+    );
 
   let body: any = {};
   if (r.method === "POST") {
@@ -44,6 +65,8 @@ async function processDelivery(r: NextRequest) {
   const simulateFail = Boolean(testMode && body?.simulateFail);
   const resend = !testMode ? new Resend(process.env.RESEND_API_KEY) : null;
   const siteUrl = process.env.SITE_URL || "http://127.0.0.1:3000";
+
+  await transaction(queueReminders);
 
   const result = await transaction(async (db) => {
     const { rows } = await db.query(

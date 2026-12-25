@@ -42,6 +42,25 @@ export async function POST(r: NextRequest) {
       );
     }
 
+    // Requires a working email sender in Supabase Auth. Without this setting, addresses are
+    // accepted unverified, so anyone can register an address they do not own.
+    if (process.env.REQUIRE_EMAIL_VERIFICATION === "true") {
+      const { error } = await createClient(
+        process.env.NEXT_PUBLIC_SUPABASE_URL,
+        process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+      ).auth.signUp({
+        email,
+        password,
+        options: {
+          emailRedirectTo:
+            (process.env.SITE_URL || r.nextUrl.origin) + "/signin",
+        },
+      });
+      return error
+        ? NextResponse.json({ error: error.message }, { status: 400 })
+        : NextResponse.json({ ok: true, confirm: true });
+    }
+
     const supa = createClient(
       process.env.NEXT_PUBLIC_SUPABASE_URL,
       process.env.SUPABASE_SERVICE_ROLE_KEY,

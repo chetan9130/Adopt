@@ -1,6 +1,14 @@
-import { DB, one, privileged } from "./db";
+import { DB, elevate, one, privileged, privilegedQuery } from "./db";
 import { matches } from "./filter";
 import { ALLOWED_LISTING_DECISIONS } from "./moderation";
+import { pages } from "./content";
+import {
+  communityAct,
+  communityDashboard,
+  ensureAgreement,
+  publicAct,
+  scheduleFollowups,
+} from "./community";
 
 export class Problem extends Error {
   constructor(
@@ -19,18 +27,18 @@ export function requireValue(
   if (!ok) throw new Problem(message, status);
 }
 
-const str = (v: unknown, max = 3000) =>
+export const str = (v: unknown, max = 3000) =>
   String(v ?? "")
     .trim()
     .slice(0, max);
 
-const required = (v: unknown) => {
+export const required = (v: unknown) => {
   const s = str(v);
   requireValue(s, "Please complete all required fields.");
   return s;
 };
 
-const validPhotoUrl = (url: unknown) =>
+export const validPhotoUrl = (url: unknown) =>
   typeof url === "string" &&
   (/^\/media\/[\w.-]+$/.test(url) ||
     /^\/api\/media\/[\w.-]+$/.test(url) ||
@@ -47,13 +55,30 @@ export async function notify(
   link = "/dashboard",
   key = crypto.randomUUID() as string,
 ) {
-  await privileged(db, () =>
-    db.query(
-      "insert into notifications(person,event,link,delivery_key) values($1,$2,$3,$4) on conflict(delivery_key) do nothing",
-      [person, event, link, key],
-    ),
+  await privilegedQuery(
+    db,
+    "insert into notifications(person,event,link,delivery_key) values($1,$2,$3,$4) on conflict(delivery_key) do nothing",
+    [person, event, link, key],
   );
 }
+
+export async function audit(
+  db: DB,
+  actorId: string,
+  action: string,
+  record: string,
+  targetType = "",
+  details = "",
+) {
+  await db.query(
+    "insert into audit(actor_id,action,record,target_type,details) values($1,$2,$3,$4,$5)",
+    [actorId, action, record, targetType, str(details, 1000)],
+  );
+}
+
+/** "Yes" and "No" become booleans. Anything else means the caregiver does not know. */
+const known = (v: unknown) =>
+  v === "Yes" || v === true ? true : v === "No" || v === false ? false : null;
 
 async function logEvent(
   db: DB,
@@ -82,6 +107,21 @@ async function recordModeration(
   );
 }
 
+/** Finds the account an administrator is acting for. */
+async function accountByEmail(db: DB, email: unknown): Promise<string> {
+  const { rows } = await privilegedQuery(
+    db,
+    "select a.id from accounts a where lower(a.email)=lower($1) and not a.suspended order by exists(select 1 from organizations o where o.owner=a.id) desc, a.id desc limit 1",
+    [required(email)],
+  );
+  requireValue(
+    rows[0],
+    "No active account uses that email address. Ask them to sign up first.",
+    404,
+  );
+  return rows[0].id;
+}
+
 async function canStaff(
   db: DB,
   userId: string,
@@ -93,83 +133,78 @@ async function canStaff(
     db,
     `select
        exists(select 1 from organizations where id=$1 and owner=$2) as is_owner,
-       exists(select 1 from staff where org=$1 and person=$2 and (role='manager' or ${perm}=true)) as has_perm`,
+       exists(select 1 from staff where org=$1 and person=$2 and (role='manager' or ${perm}=true)) as has_perm,
+       is_admin() as is_admin`,
     [orgId, userId],
   );
-  return Boolean(row?.is_owner || row?.has_perm);
+  // Administrators can run every shelter.
+  return Boolean(row?.is_owner || row?.has_perm || row?.is_admin);
 }
 
 export async function dashboard(db: DB, id: string) {
   const rows = async (s: string, args: any[] = []) =>
     (await db.query(s, args)).rows;
-  const user = await one(db, "select * from accounts where id=$1", [id]);
-  const isMod = Boolean(
-    user && (user.admin || user.role === "admin" || user.role === "moderator") && !user.suspended,
-  );
-  return {
-    user,
-    breeds: (
-      await rows(
+  // Issued together so they share one round trip to the database.
+  const pending: Record<string, Promise<any>> = {
+    user: one(db, "select * from accounts where id=$1", [id]),
+    community: communityDashboard(db, id),
+    breeds: rows(
         "select distinct breed from pets where status='available' order by breed",
-      )
-    ).map((p) => p.breed),
-    pets: await rows(
+    ).then((r) => r.map((p) => p.breed)),
+    pets: rows(
       "select * from pets where manages(id) order by created desc",
     ),
-    applications: await rows(
+    applications: rows(
       "select a.*,p.name,manages(a.pet) as caregiver from applications a join pets p on p.id=a.pet order by a.created desc",
     ),
-    events: await rows(
+    events: rows(
       "select e.*,a.email as actor_email from application_events e left join accounts a on a.id=e.actor_id order by e.created asc",
     ),
-    meetings: await rows(
+    meetings: rows(
       "select * from meetings order by created desc",
     ),
-    adoptions: await rows(
+    adoptions: rows(
       "select ar.*,p.name as pet_name from adoption_records ar join pets p on p.id=ar.pet order by ar.completed_at desc",
     ),
-    favorites: await rows(
+    favorites: rows(
       "select p.* from favorites f join pets p on p.id=f.pet",
     ),
-    searches: await rows("select * from searches"),
-    notifications: await rows(
+    searches: rows("select * from searches"),
+    notifications: rows(
       "select * from notifications order by created desc",
     ),
-    organizations: await rows(
+    organizations: rows(
       "select *,member(id) as mine, can_manage_org_team(id) as can_team from organizations where member(id) or is_moderator() order by created desc",
     ),
-    staff: await rows(
+    staff: rows(
       "select s.*,a.email,a.display_name from staff s left join accounts a on a.id=s.person",
     ),
-    invites: await rows(
+    invites: rows(
       "select * from organization_invites where status='pending' order by created desc",
     ),
-    myInvites: user?.email
-      ? await privileged(db, () =>
-          rows(
-            "select i.*, o.name as org_name from organization_invites i join organizations o on o.id=i.org where i.status='pending' and lower(i.email)=lower($1) order by i.created desc",
-            [user.email],
-          ),
-        )
-      : [],
-    review: isMod
-      ? await rows("select * from pets where status='pending' order by created desc")
-      : [],
-    reports: isMod
-      ? await rows("select * from reports where status='open' and not resolved order by created desc")
-      : [],
-    audit: isMod
-      ? await rows("select * from audit order by created desc limit 100")
-      : [],
+    myInvites: privilegedQuery(
+      db,
+      "select i.*, o.name as org_name from organization_invites i join organizations o on o.id=i.org join accounts me on me.id=$1 and me.email<>'' where i.status='pending' and lower(i.email)=lower(me.email) order by i.created desc",
+      [id],
+    ).then((r) => r.rows),
+    review: rows("select * from pets where status='pending' and is_moderator() order by created desc"),
+    reports: rows("select * from reports where status='open' and not resolved and is_moderator() order by created desc"),
+    audit: rows("select * from audit where is_moderator() order by created desc limit 100"),
   };
+  const keys = Object.keys(pending),
+    done = await Promise.all(Object.values(pending));
+  const { community, ...own } = Object.fromEntries(keys.map((k, i) => [k, done[i]]));
+  return { ...own, ...community };
 }
 
 export async function adminView(db: DB, id: string) {
-  const ok = (await one(db, "select is_moderator() ok"))?.ok;
-  requireValue(ok, "Moderator or administrator access required.", 403);
+  const [access, currentUser] = await Promise.all([
+    one(db, "select is_moderator() ok"),
+    one(db, "select * from accounts where id=$1", [id]),
+  ]);
+  requireValue(access?.ok, "Moderator or administrator access required.", 403);
   const rows = async (s: string, args: any[] = []) =>
     (await db.query(s, args)).rows;
-  const currentUser = await one(db, "select * from accounts where id=$1", [id]);
 
   const [
     pets,
@@ -188,6 +223,14 @@ export async function adminView(db: DB, id: string) {
     moderationDecisions,
     outbox,
     donations,
+    articles,
+    contacts,
+    fosters,
+    agreements,
+    followups,
+    invites,
+    opportunities,
+    volunteering,
   ] = await Promise.all([
     rows(
       `select p.*, a.email as owner_email, o.name as org_name
@@ -264,9 +307,10 @@ export async function adminView(db: DB, id: string) {
        order by md.created desc
        limit 200`,
     ),
-    privileged(db, () =>
-      rows("select * from outbox order by created desc limit 200"),
-    ),
+    privilegedQuery(
+      db,
+      "select * from outbox order by created desc limit 200",
+    ).then((r) => r.rows),
     rows(
       `select d.*, p.name as pet_name, o.name as org_name
        from donations d
@@ -275,7 +319,42 @@ export async function adminView(db: DB, id: string) {
        order by d.created desc
        limit 200`,
     ),
+    rows("select * from articles order by created desc"),
+    rows(
+      "select * from contact_messages order by handled, created desc limit 200",
+    ),
+    rows("select * from foster_placements"),
+    rows("select * from agreements"),
+    rows("select * from followups order by due"),
+    rows(
+      "select * from organization_invites where status='pending' order by created desc",
+    ),
+    // Row-level security limits these two to a shelter's own team.
+    privilegedQuery(
+      db,
+      "select * from volunteer_opportunities order by created desc",
+    ).then((r) => r.rows),
+    privilegedQuery(
+      db,
+      `select v.*, a.display_name as person_name, a.email as person_email
+       from volunteer_applications v join accounts a on a.id=v.person
+       order by v.created desc`,
+    ).then((r) => r.rows),
   ]);
+
+  // Flag listings that share a photo, or a name, breed and postal code, with another one.
+  const seen = new Map<string, string[]>();
+  const keysOf = (p: any) => [
+    ...(p.photos || []).filter((u: string) => !u.startsWith("/media/")),
+    [p.name, p.breed, p.postal].join("|").toLowerCase(),
+  ];
+  for (const p of pets)
+    if (!["archived", "declined"].includes(p.status))
+      for (const k of keysOf(p)) seen.set(k, [...(seen.get(k) || []), p.id]);
+  for (const p of pets)
+    p.possible_duplicate = keysOf(p).some((k) =>
+      (seen.get(k) || []).some((other) => other !== p.id),
+    );
 
   const counts = {
     availablePets: pets.filter((p) => p.status === "available").length,
@@ -287,6 +366,7 @@ export async function adminView(db: DB, id: string) {
     queuedEmails: outbox.filter((o) => o.status === "queued").length,
     failedEmails: outbox.filter((o) => o.status === "failed").length,
     pendingStories: stories.filter((s) => s.status === "pending").length,
+    openContacts: contacts.filter((m) => !m.handled).length,
     totalUsers: users.length,
     totalDonations: donations.length,
     donationTotalCents: donations.reduce(
@@ -298,10 +378,12 @@ export async function adminView(db: DB, id: string) {
   const appCounts = {
     submitted: applications.filter((a) => a.status === "submitted").length,
     reviewing: applications.filter((a) =>
-      ["reviewing", "info requested"].includes(a.status),
+      ["reviewing", "info requested", "shortlisted"].includes(a.status),
     ).length,
     meeting: applications.filter((a) =>
-      ["meeting proposed", "meeting confirmed"].includes(a.status),
+      ["meeting proposed", "meeting confirmed", "home verification"].includes(
+        a.status,
+      ),
     ).length,
     accepted: applications.filter((a) => a.status === "accepted").length,
     completed: applications.filter((a) => a.status === "completed").length,
@@ -328,6 +410,14 @@ export async function adminView(db: DB, id: string) {
     settings: Object.fromEntries(settings.map((s) => [s.key, s.value])),
     outbox,
     donations,
+    articles,
+    contacts,
+    fosters,
+    agreements,
+    followups,
+    invites,
+    opportunities,
+    volunteering,
     audit,
     moderationDecisions,
   };
@@ -344,6 +434,7 @@ export async function act(db: DB, id: string, b: any) {
       "Invalid private document.",
     );
   }
+  if (await publicAct(db, b)) return;
   if (action === "newsletter") {
     const email = required(b.email).toLowerCase();
     requireValue(
@@ -426,10 +517,12 @@ export async function act(db: DB, id: string, b: any) {
       [id, action, record, targetType, str(details, 1000)],
     );
 
+  if (await communityAct(db, id, b)) return;
+
   if (action === "profile") {
     await privileged(db, () =>
       db.query(
-        "update accounts set display_name=$2, phone=$3, city=$4, bio=$5, email_alerts=$6, search_alerts=$7 where id=$1",
+        "update accounts set display_name=$2, phone=$3, city=$4, bio=$5, email_alerts=$6, search_alerts=$7, postal=$8, housing=$9, own_or_rent=$10, other_pets=$11, experience=$12 where id=$1",
         [
           id,
           str(b.display_name, 120),
@@ -442,6 +535,11 @@ export async function act(db: DB, id: string, b: any) {
               ? true
               : Boolean(b.email_alerts)
             : Boolean(b.search_alerts),
+          str(b.postal, 20),
+          str(b.housing, 80),
+          str(b.own_or_rent, 40),
+          str(b.other_pets, 200),
+          str(b.experience, 1000),
         ],
       ),
     );
@@ -586,24 +684,69 @@ export async function act(db: DB, id: string, b: any) {
   }
 
   if (action === "organization") {
+    if (b.asAdmin) await requireAdmin();
+    // An administrator can name the owner. Without one, the administrator owns the shelter.
+    const owner = b.asAdmin && str(b.owner_email) ? await accountByEmail(db, b.owner_email) : id;
+    if (b.asAdmin) await elevate(db);
+    // Row-level security cannot read the new row back yet, so the ID is chosen here.
+    const orgId = crypto.randomUUID();
     await db.query(
-      "insert into organizations(owner,name,description,city,website,verification) values($1,$2,$3,$4,$5,$6)",
+      "insert into organizations(id,owner,name,description,city,website,verification,status) values($1,$2,$3,$4,$5,$6,$7,$8)",
       [
-        id,
+        orgId,
+        owner,
         required(b.name),
         str(b.description),
         str(b.city, 120),
         str(b.website, 300),
         b.verification || null,
+        b.asAdmin ? "approved" : "pending",
       ],
+    );
+    if (b.asAdmin) {
+      await recordModeration(db, "organization", orgId, id, "approved", "Added by administrator");
+      await audit(orgId, "organization", "added by administrator");
+      if (owner !== id)
+        await notify(
+          db,
+          owner,
+          "An administrator set up your organization: " + required(b.name),
+          "/dashboard?tab=Organization",
+        );
+    }
+    return;
+  }
+
+  if (action === "orgOwner") {
+    await requireAdmin();
+    const owner = await accountByEmail(db, b.owner_email);
+    await elevate(db);
+    const org = await one(
+      db,
+      "update organizations set owner=$2 where id=$1 returning name",
+      [b.id, owner],
+    );
+    requireValue(org, "Organization not found.", 404);
+    // The owner already has every permission.
+    await db.query("delete from staff where org=$1 and person=$2", [b.id, owner]);
+    await audit(b.id, "organization", "owner changed by administrator");
+    await notify(
+      db,
+      owner,
+      "You are now the owner of " + org.name,
+      "/dashboard?tab=Organization",
     );
     return;
   }
 
   if (action === "orgProfile") {
     const orgId = required(b.id);
-    const ok = await canStaff(db, id, orgId, "can_manage_team");
-    requireValue(ok, "Only organization managers can update the profile.", 403);
+    requireValue(
+      await canStaff(db, id, orgId, "can_manage_team"),
+      "Only organization managers can update the profile.",
+      403,
+    );
+    const manager = (await one(db, "select can_manage_org_team($1) ok", [orgId]))?.ok;
     const updated = await one(
       db,
       "update organizations set name=$2,description=$3,city=coalesce($4,city),website=coalesce($5,website) where id=$1 returning id",
@@ -616,8 +759,17 @@ export async function act(db: DB, id: string, b: any) {
       ],
     );
     requireValue(updated, "Organization not found.", 404);
+    if (!manager)
+      await audit(orgId, "organization", "profile edited by administrator");
     return;
   }
+
+  if (
+    ["staff", "inviteStaff", "updateStaff", "removeStaff", "revokeInvite"].includes(action) &&
+    (b.org || b.id) &&
+    (await one(db, "select is_admin() ok"))?.ok
+  )
+    await audit(b.org || b.id, "organization", action + " by administrator");
 
   if (action === "inviteStaff") {
     const orgId = required(b.org);
@@ -814,6 +966,25 @@ export async function act(db: DB, id: string, b: any) {
   }
 
   if (action === "listing") {
+    if (b.asAdmin) await requireAdmin();
+    let owner = id;
+    if (b.asAdmin && !b.id) {
+      if (b.org) {
+        const org = await one(
+          db,
+          "select owner,status from organizations where id=$1",
+          [b.org],
+        );
+        requireValue(org, "Organization not found.", 404);
+        requireValue(
+          !b.submit || org.status === "approved",
+          "Approve this shelter before publishing its pets, or save a draft.",
+          409,
+        );
+        // Applications and notices for a shelter's pet go to the shelter.
+        owner = org.owner;
+      } else if (str(b.owner_email)) owner = await accountByEmail(db, b.owner_email);
+    }
     if (b.org) {
       const ok = await canStaff(db, id, b.org, "can_manage_pets");
       requireValue(ok, "You do not have permission to manage listings for this organization.", 403);
@@ -825,6 +996,17 @@ export async function act(db: DB, id: string, b: any) {
     requireValue(
       Number.isInteger(rawMonths) && rawMonths >= 0,
       "Age in months must be a whole number of 0 or more.",
+    );
+    const weight = Number(b.weight_kg || 0);
+    const fee = Number(b.fee || 0);
+    requireValue(
+      weight >= 0 && weight < 1000 && fee >= 0 && fee <= 10000,
+      "Enter a valid weight and adoption fee.",
+    );
+    requireValue(
+      process.env.NEXT_PUBLIC_COUNTRY !== "India" ||
+        /^[1-9]\d{5}$/.test(str(b.postal)),
+      "Enter a six-digit PIN code.",
     );
     const fields = [
       required(b.name),
@@ -844,6 +1026,15 @@ export async function act(db: DB, id: string, b: any) {
       b.deadline || null,
       b.lat === "" || b.lat == null ? null : Number(b.lat),
       b.lon === "" || b.lon == null ? null : Number(b.lon),
+      known(b.vaccinated),
+      known(b.sterilized),
+      known(b.house_trained),
+      known(b.mixed),
+      weight || null,
+      str(b.energy, 20),
+      str(b.rehome_reason, 1000),
+      str(b.requirements, 1000),
+      Math.round(fee * 100),
     ];
     requireValue(
       Array.isArray(fields[12]) &&
@@ -856,13 +1047,19 @@ export async function act(db: DB, id: string, b: any) {
         "Upload a pet photo before submitting.",
       );
     const cols =
-      "name species breed city postal months sex size story health compat needs photos status deadline lat lon".split(
+      "name species breed city postal months sex size story health compat needs photos status deadline lat lon vaccinated sterilized house_trained mixed weight_kg energy rehome_reason requirements fee_cents".split(
         " ",
       );
     let petId: string;
     if (b.id) {
-      const existing = await one(db, "select org from pets where id=$1", [b.id]);
-      if (existing?.org) {
+      const existing = await one(
+        db,
+        "select org,owner,status from pets where id=$1",
+        [b.id],
+      );
+      // An administrator edits details in place, whatever the owner or status.
+      if (b.asAdmin && existing) fields[13] = existing.status;
+      if (existing?.org && !b.asAdmin) {
         const ok = await canStaff(db, id, existing.org, "can_manage_pets");
         requireValue(ok, "You do not have permission to edit this organization's listings.", 403);
       }
@@ -870,7 +1067,11 @@ export async function act(db: DB, id: string, b: any) {
         db,
         "update pets set " +
           cols.map((c, i) => c + "=$" + (i + 1)).join(",") +
-          ", updated=now() where id=$18 and manages(id) and status in ('draft','declined','changes_requested') returning id",
+          ", updated=now() where id=$" +
+          (cols.length + 1) +
+          (b.asAdmin
+            ? " returning id"
+            : " and manages(id) and status in ('draft','declined','changes_requested') returning id"),
         [...fields, b.id],
       );
       requireValue(
@@ -878,17 +1079,29 @@ export async function act(db: DB, id: string, b: any) {
         "Only drafts, declined, and changes-requested listings can be edited.",
       );
       petId = updated.id;
+      if (b.asAdmin) {
+        await audit(petId, "pet", "edited by administrator");
+        if (existing.owner !== id)
+          await notify(
+            db,
+            existing.owner,
+            "An administrator updated your listing",
+            "/dashboard?tab=Listings",
+          );
+      }
     } else {
+      if (b.asAdmin) await elevate(db);
       const inserted = await one(
         db,
         "insert into pets(" +
           cols.join(",") +
           ",owner,org) values(" +
-          Array.from({ length: 19 }, (_, i) => "$" + (i + 1)).join(",") +
+          Array.from({ length: cols.length + 2 }, (_, i) => "$" + (i + 1)).join(",") +
           ") returning id",
-        [...fields, id, b.org || null],
+        [...fields, owner, b.org || null],
       );
       petId = inserted.id;
+      if (b.asAdmin) await audit(petId, "pet", "added by administrator");
     }
     // Sync ordered photos into pet_media
     await db.query("delete from pet_media where pet=$1", [petId]);
@@ -899,6 +1112,9 @@ export async function act(db: DB, id: string, b: any) {
         [petId, photos[i], i],
       );
     }
+    // Publishing uses the normal approval, so records and new pet alerts are the same.
+    if (b.asAdmin && !b.id && b.submit)
+      await act(db, id, { action: "listingDecision", id: petId, decision: "approve" });
     return;
   }
 
@@ -996,6 +1212,16 @@ export async function act(db: DB, id: string, b: any) {
         decision as keyof typeof ALLOWED_LISTING_DECISIONS
       ];
     requireValue(allowed, "Invalid listing decision.");
+    let from: readonly string[] = allowed;
+    if (decision === "approve" && b.asAdmin) {
+      // Administrators can also publish drafts and bring back archived listings.
+      await requireAdmin();
+      from = [...allowed, "draft", "archived"];
+      requireValue(
+        (await one(db, "select cardinality(photos) n from pets where id=$1", [b.id]))?.n,
+        "Add a photo before publishing this listing.",
+      );
+    }
 
     const statusMap: Record<string, string> = {
       approve: "available",
@@ -1020,15 +1246,19 @@ export async function act(db: DB, id: string, b: any) {
          set status = case
            when status = 'suspended' and exists(select 1 from applications where pet = pets.id and status = 'accepted')
              then 'hold'
+           when exists(select 1 from foster_placements where pet = pets.id and ended is null)
+             then 'hold'
            else 'available'
          end,
          review_notes = $2,
+         archived_from = null,
+         archived_by_moderator = false,
          updated = now()
          where id = $1
            and status = any($3::text[])
            and (org is null or exists(select 1 from organizations where id = pets.org and status = 'approved'))
          returning *`,
-        [b.id, reason, allowed],
+        [b.id, reason, from],
       );
     } else if (decision === "archive") {
       p = await one(
@@ -1070,7 +1300,7 @@ export async function act(db: DB, id: string, b: any) {
       requireValue(exists, "Listing not found.", 404);
       if (
         decision === "approve" &&
-        allowed.includes(exists.status) &&
+        from.includes(exists.status) &&
         exists.org &&
         exists.org_status !== "approved"
       ) {
@@ -1142,6 +1372,32 @@ export async function act(db: DB, id: string, b: any) {
     return;
   }
 
+  if (action === "userEdit") {
+    await requireAdmin();
+    const updated = await privileged(db, () =>
+      one(
+        db,
+        "update accounts set display_name=$2,phone=$3,city=$4 where id=$1 returning id",
+        [b.id, str(b.display_name, 120), str(b.phone, 40), str(b.city, 120)],
+      ),
+    );
+    requireValue(updated, "Account not found.", 404);
+    await audit(b.id, "account", "profile edited by administrator");
+    return;
+  }
+
+  if (action === "storyEdit") {
+    await requireAdmin();
+    const updated = await one(
+      db,
+      "update stories set names=$2,quote=$3 where id=$1 returning id",
+      [b.id, required(b.names).slice(0, 200), required(b.quote)],
+    );
+    requireValue(updated, "Story not found.", 404);
+    await audit(b.id, "story", "edited by administrator");
+    return;
+  }
+
   if (action === "userSuspend") {
     await requireAdmin();
     requireValue(b.id !== id, "You cannot suspend your own account.", 409);
@@ -1196,6 +1452,10 @@ export async function act(db: DB, id: string, b: any) {
       "shop_url",
       "support_email",
       "urgent_banner_enabled",
+      "hero_title",
+      "hero_subtitle",
+      "announcement",
+      ...Object.keys(pages).map((path) => "page:" + path),
     ];
     for (const key of allowedKeys) {
       if (b[key] !== undefined) {
@@ -1203,7 +1463,7 @@ export async function act(db: DB, id: string, b: any) {
           `insert into site_settings(key,value,updated_by,updated_at)
            values($1,$2,$3,now())
            on conflict(key) do update set value=excluded.value, updated_by=excluded.updated_by, updated_at=now()`,
-          [key, str(b[key], 500), id],
+          [key, str(b[key], key.startsWith("page:") ? 20000 : 500), id],
         );
       }
     }
@@ -1357,6 +1617,17 @@ export async function act(db: DB, id: string, b: any) {
       [b.pet],
     );
     requireValue(p, "Pet unavailable.");
+    let person = id;
+    if (b.asAdmin) {
+      await requireAdmin();
+      person = await accountByEmail(db, b.applicant_email);
+      requireValue(p.status === "available", "This pet is not available for applications.", 409);
+      requireValue(
+        p.owner !== person,
+        "The pet’s caregiver cannot also be the applicant.",
+        409,
+      );
+    }
     requireValue(
       !p.org || p.org_status === "approved",
       "This shelter is not currently accepting applications.",
@@ -1376,12 +1647,28 @@ export async function act(db: DB, id: string, b: any) {
             other_pets: str(b.applicant_details.other_pets, 200),
           }
         : {};
+    if (b.asAdmin) await elevate(db);
     const submitted = await one(
       db,
       "insert into applications(pet,person,message,applicant_details) values($1,$2,$3,$4::jsonb) returning id",
-      [p.id, id, required(b.message), JSON.stringify(detailsObj)],
+      [p.id, person, required(b.message), JSON.stringify(detailsObj)],
     );
-    await logEvent(db, submitted.id, id, "submitted", str(b.message, 500));
+    await logEvent(
+      db,
+      submitted.id,
+      id,
+      b.asAdmin ? "submitted (by administrator)" : "submitted",
+      str(b.message, 500),
+    );
+    if (b.asAdmin) {
+      await audit(submitted.id, "application", "added by administrator");
+      await notify(
+        db,
+        person,
+        "An administrator started an adoption application for you",
+        "/dashboard?tab=Applications#record-" + submitted.id,
+      );
+    }
     await notify(
       db,
       p.owner,
@@ -1407,12 +1694,34 @@ export async function act(db: DB, id: string, b: any) {
     caregiverPerm = await canStaff(db, id, a.org, "can_manage_apps");
   }
 
+  // Administrators can record any step for either party, for example after a phone call.
+  // They can never accept the agreement in someone's name. A signed paper copy can be
+  // attached at handover instead.
+  const isAdmin = Boolean((await one(db, "select is_admin() ok"))?.ok);
+  const forApplicant =
+    isAdmin && !mine && ["respond", "confirm", "withdraw"].includes(action);
+  const override = isAdmin && !mine && (!a.caregiver || !caregiverPerm || forApplicant);
+  if (override) caregiverPerm = true;
+  const applicant = mine || forApplicant;
+
   const changes: Record<string, [boolean, string[], string]> = {
-    requestInfo: [caregiverPerm, ["submitted", "reviewing"], "info requested"],
-    respond: [mine, ["info requested"], "reviewing"],
+    requestInfo: [
+      caregiverPerm,
+      ["submitted", "reviewing", "shortlisted"],
+      "info requested",
+    ],
+    shortlist: [caregiverPerm, ["submitted", "reviewing"], "shortlisted"],
+    homeCheck: [caregiverPerm, ["meeting confirmed"], "home verification"],
+    respond: [applicant, ["info requested"], "reviewing"],
     meeting: [
       caregiverPerm,
-      ["submitted", "reviewing", "meeting proposed", "meeting confirmed"],
+      [
+        "submitted",
+        "reviewing",
+        "shortlisted",
+        "meeting proposed",
+        "meeting confirmed",
+      ],
       "meeting proposed",
     ],
     cancelMeeting: [
@@ -1420,12 +1729,18 @@ export async function act(db: DB, id: string, b: any) {
       ["meeting proposed", "meeting confirmed"],
       "reviewing",
     ],
-    confirm: [mine, ["meeting proposed"], "meeting confirmed"],
-    accept: [caregiverPerm, ["meeting confirmed"], "accepted"],
+    confirm: [applicant, ["meeting proposed"], "meeting confirmed"],
+    accept: [
+      caregiverPerm,
+      ["meeting confirmed", "home verification"],
+      "accepted",
+    ],
     decline: [
       caregiverPerm,
       [
         "submitted",
+        "shortlisted",
+        "home verification",
         "reviewing",
         "info requested",
         "meeting proposed",
@@ -1435,9 +1750,11 @@ export async function act(db: DB, id: string, b: any) {
     ],
     handover: [caregiverPerm, ["accepted"], "completed"],
     withdraw: [
-      mine,
+      applicant,
       [
         "submitted",
+        "shortlisted",
+        "home verification",
         "reviewing",
         "info requested",
         "meeting proposed",
@@ -1454,6 +1771,8 @@ export async function act(db: DB, id: string, b: any) {
     "This action is unavailable.",
     409,
   );
+  // Row-level policies only admit the two parties, so the approved override steps past them.
+  if (override) await elevate(db);
 
   if (action === "meeting") {
     requireValue(
@@ -1504,6 +1823,7 @@ export async function act(db: DB, id: string, b: any) {
     await db.query("update pets set status='hold', updated=now() where id=$1", [
       a.pet,
     ]);
+    await ensureAgreement(db, a, true);
   }
   if (action === "reopen") {
     requireValue(
@@ -1526,6 +1846,36 @@ export async function act(db: DB, id: string, b: any) {
       "Pet must be on hold before completing handover.",
       409,
     );
+    const signed = await one(
+      db,
+      "select 1 from agreements where application=$1 and adopter_accepted_at is not null and caregiver_accepted_at is not null",
+      [a.id],
+    );
+    const paper = isAdmin && !mine && Boolean(b.paper);
+    if (paper)
+      requireValue(b.agreement, "Attach the signed paper agreement.");
+    requireValue(
+      signed || paper,
+      "Both the applicant and the caregiver must accept the agreement before handover.",
+      409,
+    );
+    if (!signed)
+      await audit(a.id, "application", "handover used a signed paper agreement");
+  }
+  const fostering = a.applicant_details?.intent === "foster";
+  if (action === "handover" && fostering) {
+    // Fostering is temporary: the pet stays on hold and keeps its other applications.
+    await db.query(
+      "insert into foster_placements(application,pet,person) values($1,$2,$3)",
+      [a.id, a.pet, a.person],
+    );
+    await db.query("update applications set agreement=$2 where id=$1", [
+      a.id,
+      b.agreement || null,
+    ]);
+  }
+  if (action === "handover" && !fostering) {
+    await scheduleFollowups(db, a);
     await db.query(
       "update pets set status='adopted', updated=now() where id=$1",
       [a.pet],
@@ -1571,5 +1921,16 @@ export async function act(db: DB, id: string, b: any) {
     "Adoption update: " + change[2],
     "/dashboard?tab=Applications#record-" + a.id,
   );
-  await audit(a.id, "application", change[2]);
+  if (override)
+    await notify(
+      db,
+      a.owner,
+      "An administrator updated an application: " + change[2],
+      "/dashboard?tab=Applications#record-" + a.id,
+    );
+  await audit(
+    a.id,
+    "application",
+    change[2] + (override ? " (by administrator)" : ""),
+  );
 }

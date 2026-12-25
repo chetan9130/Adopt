@@ -6,6 +6,30 @@ export const auth = process.env.NEXT_PUBLIC_SUPABASE_URL
       process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
     )
   : null;
+/** Value for a datetime-local field, in the visitor’s own time zone. */
+export const localInput = (d?: string | null) => {
+  if (!d) return "";
+  const t = new Date(d);
+  return new Date(t.getTime() - t.getTimezoneOffset() * 60000)
+    .toISOString()
+    .slice(0, 16);
+};
+/** Administrators and moderators use the admin sign-in. Everyone else is a member. */
+export const isStaff = (account: any) =>
+  Boolean(
+    account &&
+      !account.suspended &&
+      (account.admin || ["admin", "moderator"].includes(account.role)),
+  );
+/** Ends whichever session this browser holds. */
+export async function endSession(demo = false) {
+  await fetch("/api/admin/auth", { method: "DELETE" });
+  if (demo) await api({ action: "demo", role: 0 });
+  else await auth?.auth.signOut({ scope: "local" });
+}
+/** True when this page was opened from a password reset email. */
+export const recovering =
+  typeof window !== "undefined" && location.hash.includes("type=recovery");
 export async function headers() {
   const token = (await auth?.auth.getSession())?.data.session?.access_token;
   return token

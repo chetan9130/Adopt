@@ -32,9 +32,12 @@ Demo account selection is for loopback use on a trusted development machine. Kee
    - `supabase/migrations/004_full_platform.sql`
    - `supabase/migrations/005_signoff_fixes.sql`
    - `supabase/migrations/006_review_fixes.sql`
+   - `supabase/migrations/007_adoption_workflow_sync.sql`
+   - `supabase/migrations/008_donations.sql`
+   - `supabase/migrations/009_community.sql`
 
    The migrations create the private `adoption` schema, restricted `adoption_api` role, row-level security policies, storage buckets (`pet-photos` and `adoption-private`), moderation/audit tables, independent alert preferences, and email retry queue. Keep the `adoption` schema outside the exposed Data API schemas.
-2. Copy `.env.example` to `.env.local`. Set the database connection string, Supabase URL, public anon key and server-only service-role key. Use the project’s TLS-enabled session pooler connection. The database login needs permission to assume `adoption_api`. Use the same database owner that applied the migration. Keep the database and service-role credentials server-side.
+2. Copy `.env.example` to `.env.local`. Set the database connection string, Supabase URL, public anon key and server-only service-role key. Use the project’s session pooler connection (`*.pooler.supabase.com`). The direct `db.<ref>.supabase.co` host is IPv6-only, so it fails on many networks and on Vercel. Connections to Supabase use TLS. Set `DATABASE_CA_CERT` to also verify the server certificate. The database login needs permission to assume `adoption_api`. Use the same database owner that applied the migration. Keep the database and service-role credentials server-side.
 3. Enable email/password authentication and configure the Site URL and confirmation redirects in Supabase Auth. Create a user and sign in once. To grant administrator access, run the following in the SQL editor with that user’s real UUID.
 
    ```sql
@@ -55,12 +58,19 @@ Demo account selection is for loopback use on a trusted development machine. Kee
 - **Shop** appears when `NEXT_PUBLIC_SHOP_URL` is configured. Urgent listings appear until their reviewed deadline. The local demo identifies its simulated urgency and omits a live deadline countdown.
 - **Assets** are stored in `public/media`. The original paw-heart mark renders as vector artwork. Fonts are bundled locally.
 
+- **Agreements** are created when a caregiver accepts an applicant. Both parties accept before the handover can be recorded.
+- **Fostering** ends with a placement, not an adoption. The pet stays on hold until the caregiver ends the placement.
+- **Reminders** for meetings and follow-ups are queued each time `/api/deliver` runs.
+
+See [IMPLEMENTATION_PROGRESS.md](IMPLEMENTATION_PROGRESS.md) for what is built, what needs configuration and what is missing.
+
 ## API Inventory
 
 - `GET /api/platform` — Public catalog (pets, approved shelters, published Happy Tails stories, places, site settings, user favorites & unread count).
 - `GET /api/platform?view=dashboard` — Authenticated user/owner/shelter dashboard (profile, listings, applications, events, meetings, adoption records, favorites, saved searches, notifications, organizations, staff & invites).
 - `GET /api/platform?view=admin` — Moderator/Admin dashboard (real DB counters, all listings, organizations, staff, users, applications, events, adoption records, reports, stories, subscribers, email outbox, site settings, audit logs, moderation decisions).
-- `POST /api/platform` — Validated, RLS-enforced actions (`profile`, `favorite`, `saveSearch`, `editSearch`, `deleteSearch`, `read`, `readAll`, `newsletter`, `unsubscribeNewsletter`, `report`, `submitStory`, `organization`, `orgProfile`, `staff`, `inviteStaff`, `updateStaff`, `removeStaff`, `revokeInvite`, `listing`, `listingStatus`, `apply`, `requestInfo`, `respond`, `meeting`, `cancelMeeting`, `confirm`, `accept`, `withdraw`, `reopen`, `handover`, `listingDecision`, `orgDecision`, `reportDecision`, `resolve`, `storyDecision`, `userRole`, `userSuspend`, `siteSettings`, `retryEmail`). Rate-limited on `report`, `newsletter`, `apply`, and `submitStory`.
+- `GET /api/platform?view=export` — The signed-in person’s own data.
+- `POST /api/platform` — Validated, RLS-enforced actions (`profile`, `favorite`, `saveSearch`, `editSearch`, `deleteSearch`, `read`, `readAll`, `newsletter`, `unsubscribeNewsletter`, `report`, `submitStory`, `organization`, `orgProfile`, `staff`, `inviteStaff`, `updateStaff`, `removeStaff`, `revokeInvite`, `listing`, `listingStatus`, `apply`, `requestInfo`, `respond`, `meeting`, `cancelMeeting`, `confirm`, `accept`, `withdraw`, `reopen`, `handover`, `listingDecision`, `orgDecision`, `reportDecision`, `resolve`, `storyDecision`, `userRole`, `userSuspend`, `userEdit`, `storyEdit`, `siteSettings`, `retryEmail`, `shortlist`, `homeCheck`, `signAgreement`, `endFoster`, `followup`, `message`, `readConversation`, `blockConversation`, `reportConversation`, `opportunity`, `volunteer`, `volunteerDecision`, `article`, `contact`, `handleContact`, `deleteAccount`). Rate-limited on `report`, `newsletter`, `apply`, and `submitStory`.
 - `POST /api/upload` — Authenticated image/PDF upload (public pet photos vs private verification/agreement documents, 5 MB limit).
 - `GET /api/document?key=...` — Authorized private document download.
 - `GET /api/media/[key]` — Local demo media serving.
@@ -73,6 +83,8 @@ npm run build
 npx playwright install chromium
 npm test
 ```
+
+Build with the hosted variables empty when you run the tests, because `NEXT_PUBLIC_` values are fixed at build time. Set `TEST_PORT` to run spec files side by side.
 
 The Playwright suite launches a production server on loopback port 3207 and uses an isolated temporary database. It checks homepage rendering at desktop, tablet and phone widths, URL-backed search, profile navigation, permissions and the adoption workflow. Responsive screenshots are saved under `test-results/`. Hosted Auth confirmation, object storage and live email delivery require configured service credentials.
 
