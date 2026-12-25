@@ -839,13 +839,22 @@ export function AdminDashboard({
                   <RefreshCw size={14} /> REFRESH
                 </button>
                 {isAdmin && (
-                  <button
-                    type="button"
-                    className="execHeroPrimary"
-                    onClick={() => go("listings", "new")}
-                  >
-                    <Plus size={15} /> ADD NEW PET
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      className="execHeroPrimary"
+                      onClick={() => go("listings", "new")}
+                    >
+                      <Plus size={15} /> ADD NEW PET
+                    </button>
+                    <button
+                      type="button"
+                      className="execHeroGhost"
+                      onClick={() => go("shelters", "new")}
+                    >
+                      <Building2 size={14} /> ADD SHELTER
+                    </button>
+                  </>
                 )}
                 <button
                   type="button"
@@ -1148,6 +1157,15 @@ export function AdminDashboard({
               <span className="adminCountPill">
                 {filteredPets.length} of {data.pets.length}
               </span>
+              {isAdmin && (
+                <button
+                  type="button"
+                  className="adminBtn primary"
+                  onClick={() => go("listings", "new")}
+                >
+                  <Plus size={15} /> Add Pet
+                </button>
+              )}
             </div>
 
             {filteredPets.length === 0 ? (
@@ -1394,6 +1412,15 @@ export function AdminDashboard({
               <span className="adminCountPill">
                 {filteredOrgs.length} organization(s)
               </span>
+              {isAdmin && (
+                <button
+                  type="button"
+                  className="adminBtn primary"
+                  onClick={() => go("shelters", "new")}
+                >
+                  <Plus size={15} /> Add Shelter
+                </button>
+              )}
             </div>
 
             {filteredOrgs.length === 0 ? (
@@ -1754,6 +1781,15 @@ export function AdminDashboard({
                   </button>
                 ))}
               </div>
+              {isAdmin && (
+                <button
+                  type="button"
+                  className="adminBtn primary"
+                  onClick={() => go("applications", "new")}
+                >
+                  <Plus size={15} /> Add Application
+                </button>
+              )}
             </div>
 
             <section className="adminCard adminTableWrap">
