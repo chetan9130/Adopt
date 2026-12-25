@@ -3,21 +3,21 @@ import { Resend } from "resend";
 import { hosted, transaction } from "../../../lib/db";
 import { identity, localRequest } from "../../../lib/session";
 import { queueReminders } from "../../../lib/community";
+import { isSameOrigin, safeEqual } from "../../../lib/security";
 
 export const dynamic = "force-dynamic";
 
 async function processDelivery(r: NextRequest) {
+  const cronSecret = process.env.CRON_SECRET || "";
+  const authHeader = r.headers.get("authorization") || "";
   const hasCronAuth =
-    Boolean(process.env.CRON_SECRET) &&
-    r.headers.get("authorization") === "Bearer " + process.env.CRON_SECRET;
+    Boolean(cronSecret) && safeEqual(authHeader, "Bearer " + cronSecret);
 
   // A signed-in administrator can run the queue from the admin panel. POST only, so a link
   // cannot trigger it.
   let isAdmin = false;
   if (!hasCronAuth && r.method === "POST") {
-    const origin = r.headers.get("origin");
-    if (origin && new URL(origin).host !== r.headers.get("host"))
-      return new Response(null, { status: 403 });
+    if (!isSameOrigin(r)) return new Response(null, { status: 403 });
     const user = await identity(r);
     if (user) {
       isAdmin = await transaction(async (db) => {

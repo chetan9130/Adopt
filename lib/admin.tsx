@@ -30,6 +30,10 @@ import {
   LogOut,
   Eye,
   EyeOff,
+  ChevronRight,
+  ArrowUpRight,
+  Plus,
+  Globe,
 } from "lucide-react";
 import { api, auth, download, endSession, formData, headers, isStaff, localInput } from "./client";
 import { adminSections } from "./content";
@@ -42,11 +46,18 @@ import { ArticlesAdmin, ContactInbox } from "./admin-content";
 import { money } from "./region";
 
 export function AdminLogin({ demo, onSuccess }: { demo: boolean; onSuccess: () => void }) {
+  const loginReason = useSearchParams().get("reason") || "";
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPw, setShowPw] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState("");
+  const [err, setErr] = useState(
+    loginReason === "timeout"
+      ? "Signed out automatically after 60 minutes of inactivity."
+      : loginReason === "unauthorized"
+        ? "Please sign in with an authorized administrator account."
+        : "",
+  );
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -89,19 +100,13 @@ export function AdminLogin({ demo, onSuccess }: { demo: boolean; onSuccess: () =
   return (
     <div className="adminLoginPage">
       <div className="adminLoginCard">
-        <div className="adminLoginBrand">
-          <div className="adminLoginIcon">
-            <ShieldCheck size={24} color="#fff" />
-          </div>
-          <div>
-            <strong>Adopt Don’t Shop</strong>
-            <small>Operations &amp; Admin Console</small>
-          </div>
+        <div className="adminLoginLogoPill">
+          <img src="/media/logo.png" alt="AdoptDontShop.com" />
         </div>
 
-        <h1>Administrator Sign In</h1>
+        <h1>Executive Admin Sign In</h1>
         <p className="adminLoginSub">
-          Restricted access for authorized moderators and administrators.
+          Restricted access for authorized moderators and administrators. Protected by 5-attempt lockout &amp; 60-minute session timeout.
         </p>
 
         {err && (
@@ -341,6 +346,56 @@ export function AdminDashboard({
   const [manage, setManage] = useState("");
   const [delivering, setDelivering] = useState(false);
 
+  // 60-minute inactivity auto-logout & live countdown pill
+  const SESSION_LIMIT_MS = 60 * 60 * 1000;
+  const [sessionSecs, setSessionSecs] = useState(3600);
+  const touchSession = () => {
+    try {
+      localStorage.setItem("admin_last_activity", String(Date.now()));
+    } catch {}
+    setSessionSecs(3600);
+  };
+  useEffect(() => {
+    const now = Date.now();
+    try {
+      const prev = Number(localStorage.getItem("admin_last_activity") || "0");
+      if (!prev || now - prev >= SESSION_LIMIT_MS) {
+        localStorage.setItem("admin_last_activity", String(now));
+      }
+    } catch {}
+    let lastTouch = now;
+    const onActivity = () => {
+      const t = Date.now();
+      if (t - lastTouch > 10_000) {
+        lastTouch = t;
+        try {
+          localStorage.setItem("admin_last_activity", String(t));
+        } catch {}
+      }
+    };
+    window.addEventListener("click", onActivity);
+    window.addEventListener("keydown", onActivity);
+    const timer = setInterval(() => {
+      let last = lastTouch;
+      try {
+        last = Number(localStorage.getItem("admin_last_activity") || lastTouch);
+      } catch {}
+      const remaining = Math.max(0, Math.floor((SESSION_LIMIT_MS - (Date.now() - last)) / 1000));
+      setSessionSecs(remaining);
+      if (remaining === 0 && onSignOut) {
+        clearInterval(timer);
+        onSignOut();
+      }
+    }, 1000);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("click", onActivity);
+      window.removeEventListener("keydown", onActivity);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const sessionLabel = `${String(Math.floor(sessionSecs / 60)).padStart(2, "0")}m ${String(sessionSecs % 60).padStart(2, "0")}s Session`;
+
   // Filters
   const [petQuery, setPetQuery] = useState("");
   const [petStatus, setPetStatus] = useState("");
@@ -530,22 +585,15 @@ export function AdminDashboard({
   };
 
   return (
-    <div className="adminShell">
-      <aside className="adminSidebar" aria-label="Admin navigation">
-        <div className="adminBrandBox">
-          <div className="adminBrandTitle">
-            <ShieldCheck size={18} color="#d71f30" />
-            <span>Operations Console</span>
-          </div>
-          <div className="adminUserMeta">
-            <span className={badgeTone(isAdmin ? "admin" : "moderator")}>
-              {isAdmin ? "Administrator" : "Moderator"}
-            </span>
-            <small title={data.currentUser.email}>{data.currentUser.email}</small>
-          </div>
+    <div className="adminShell execAdmin">
+      <aside className="adminSidebar execSidebar" aria-label="Admin navigation">
+        <div className="execLogoWrap">
+          <Link href="/admin" className="execLogoPill" onClick={(e) => { e.preventDefault(); setMod("Overview"); }}>
+            <img src="/media/logo.png" alt="AdoptDontShop.com" />
+          </Link>
         </div>
 
-        <nav className="adminNav" aria-label="Admin sections">
+        <nav className="adminNav execNav" aria-label="Admin sections">
           {NAV_GROUPS.map((group) => (
             <div key={group.label} className="adminNavGroup">
               <div className="adminNavGroupLabel">{group.label}</div>
@@ -560,10 +608,9 @@ export function AdminDashboard({
                     onClick={() => setMod(key)}
                   >
                     <Icon size={16} />
-                    <span>{key}</span>
-                    {count > 0 && (
-                      <em className="adminNavBadge">{count}</em>
-                    )}
+                    <span>{key === "Overview" ? "Dashboard" : key}</span>
+                    {count > 0 && <em className="adminNavBadge">{count}</em>}
+                    {active && <ChevronRight size={15} className="execActiveChev" />}
                   </button>
                 );
               })}
@@ -571,67 +618,60 @@ export function AdminDashboard({
           ))}
         </nav>
 
-        <div className="adminSidebarFoot">
-          <Link href="/dashboard" className="adminFootLink">
-            My own dashboard <ExternalLink size={14} />
-          </Link>
-          <Link href="/" className="adminFootLink">
-            View website <ExternalLink size={14} />
-          </Link>
+        <div className="execUserCard">
+          <div className="execUserAvatar">
+            {(data.currentUser.display_name || data.currentUser.email || "A")[0].toUpperCase()}
+          </div>
+          <div className="execUserInfo">
+            <strong title={data.currentUser.email}>
+              {data.currentUser.display_name || "AdoptDontShop Admin"}
+            </strong>
+            <span className="execRoleDot">
+              <i /> {isAdmin ? "SUPER_ADMIN" : "MODERATOR"}
+            </span>
+          </div>
+          {onSignOut && (
+            <button
+              type="button"
+              className="execLogoutIcon"
+              title="Sign out"
+              aria-label="Sign out"
+              onClick={onSignOut}
+            >
+              <LogOut size={16} />
+            </button>
+          )}
         </div>
       </aside>
 
-      <main className="adminMain">
-        <header className="adminTopBar">
-          <div>
-            <small className="adminBreadcrumb">
-              Admin dashboard / {mod}
-            </small>
-            <h1>{mod === "Overview" ? "Admin dashboard" : mod}</h1>
-            <p className="adminSubtitle">{MODULE_META[mod]}</p>
+      <div className="execRightCol">
+        <header className="execTopHeader">
+          <div className="execHeaderTitle">
+            <h1>{mod === "Overview" ? "Dashboard" : mod}</h1>
           </div>
-          <div className="adminTopActions">
-            {isAdmin && (
-              <>
-                <button
-                  type="button"
-                  className="adminBtn primary"
-                  onClick={() => go("listings", "new")}
-                >
-                  <PawPrint size={15} /> Add pet
-                </button>
-                <button
-                  type="button"
-                  className="adminBtn primary"
-                  onClick={() => go("shelters", "new")}
-                >
-                  <Building2 size={15} /> Add shelter
-                </button>
-                <button
-                  type="button"
-                  className="adminBtn primary"
-                  onClick={() => go("applications", "new")}
-                >
-                  <FileCheck2 size={15} /> Add application
-                </button>
-              </>
-            )}
+          <div className="execHeaderActions">
             <button
               type="button"
-              className="adminBtn"
-              onClick={onReload}
-              title="Refresh live data"
+              className="execSessionPill"
+              onClick={touchSession}
+              title="Click to reset 60-minute inactivity timer"
             >
-              <RefreshCw size={15} />
-              Refresh
+              <Clock size={14} />
+              <span>{sessionLabel}</span>
+              <RefreshCw size={13} />
             </button>
-            {onSignOut && (
-              <button type="button" className="adminBtn" onClick={onSignOut}>
-                <LogOut size={15} /> Sign out
-              </button>
-            )}
+            <a
+              href="/"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="execLiveBtn"
+            >
+              View Live Website <ExternalLink size={14} />
+            </a>
           </div>
         </header>
+
+        <main className="adminMain execMain">
 
         {mod === "Analytics report" && <AnalyticsReport data={data} open={go} />}
         {mod === "Website text" &&
@@ -687,145 +727,164 @@ export function AdminDashboard({
             ))}
         {mod === "Overview" && (
           <div className="adminSectionStack">
-            <section className="adminKpiGrid" aria-label="Platform metrics">
+            <section className="execHeroBanner">
+              <div className="execHeroCopy">
+                <span className="execHeroBadge">
+                  ADOPTDONTSHOP CMS • ONLINE &amp; CONNECTED
+                </span>
+                <h2>Executive Control Center</h2>
+                <p>
+                  Manage your adoptable pet catalog, verified rescue partners,
+                  adoption &amp; foster applications, donations, and live site
+                  content.
+                </p>
+              </div>
+              <div className="execHeroActions">
+                <button
+                  type="button"
+                  className="execHeroGhost"
+                  onClick={onReload}
+                >
+                  <RefreshCw size={14} /> REFRESH
+                </button>
+                {isAdmin && (
+                  <button
+                    type="button"
+                    className="execHeroPrimary"
+                    onClick={() => go("listings", "new")}
+                  >
+                    <Plus size={15} /> ADD NEW PET
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="execHeroGhost"
+                  onClick={() => setMod("Settings & audit logs")}
+                >
+                  <Globe size={14} /> SITE SETTINGS
+                </button>
+              </div>
+            </section>
+
+            <section className="execKpiGrid" aria-label="Platform metrics">
               <button
                 type="button"
-                className="adminKpiCard"
+                className="execKpiCard"
                 onClick={() => {
                   setPetStatus("available");
                   setMod("Pet listings");
                 }}
               >
-                <div className="adminKpiTop">
-                  <span className="adminKpiLabel">Available pets</span>
-                  <span className="adminKpiIcon success">
-                    <PawPrint size={17} />
+                <div className="execKpiTop">
+                  <span className="execKpiIcon warm">
+                    <PawPrint size={18} />
                   </span>
+                  <ArrowUpRight size={16} className="execKpiArrow" />
                 </div>
-                <strong className="adminKpiValue">{c.availablePets}</strong>
-                <span className="adminKpiHint">Live in public catalog →</span>
+                <strong className="execKpiValue">{c.availablePets}</strong>
+                <span className="execKpiLabel">AVAILABLE PETS</span>
+                <span className="execKpiSub">
+                  {data.pets.length} total listings in DB
+                </span>
               </button>
 
               <button
                 type="button"
-                className="adminKpiCard"
+                className="execKpiCard"
+                onClick={() => setMod("Shelters & rescues")}
+              >
+                <div className="execKpiTop">
+                  <span className="execKpiIcon slate">
+                    <Building2 size={18} />
+                  </span>
+                  <ArrowUpRight size={16} className="execKpiArrow" />
+                </div>
+                <strong className="execKpiValue">
+                  {data.organizations.length}
+                </strong>
+                <span className="execKpiLabel">SHELTERS &amp; RESCUES</span>
+                <span className="execKpiSub">
+                  {c.pendingOrgs} awaiting verification
+                </span>
+              </button>
+
+              <button
+                type="button"
+                className="execKpiCard"
+                onClick={() => setMod("Applications & adoptions")}
+              >
+                <div className="execKpiTop">
+                  <span className="execKpiIcon amber">
+                    <FileCheck2 size={18} />
+                  </span>
+                  <ArrowUpRight size={16} className="execKpiArrow" />
+                </div>
+                <strong className="execKpiValue">{c.totalApplications}</strong>
+                <span className="execKpiLabel">ADOPTION PIPELINE</span>
+                <span className="execKpiSub">
+                  {c.completedAdoptions} completed handovers
+                </span>
+              </button>
+
+              <button
+                type="button"
+                className="execKpiCard"
+                onClick={() => setMod("Users")}
+              >
+                <div className="execKpiTop">
+                  <span className="execKpiIcon green">
+                    <Users size={18} />
+                  </span>
+                  <ArrowUpRight size={16} className="execKpiArrow" />
+                </div>
+                <strong className="execKpiValue">{c.totalUsers}</strong>
+                <span className="execKpiLabel">REGISTERED MEMBERS</span>
+                <span className="execKpiSub">
+                  Adopters, owners &amp; rescue staff
+                </span>
+              </button>
+
+              <button
+                type="button"
+                className="execKpiCard"
                 onClick={() => {
                   setPetStatus("pending");
                   setMod("Pet listings");
                 }}
               >
-                <div className="adminKpiTop">
-                  <span className="adminKpiLabel">Pending pet reviews</span>
-                  <span className="adminKpiIcon warn">
-                    <Clock size={17} />
+                <div className="execKpiTop">
+                  <span className="execKpiIcon blue">
+                    <Clock size={18} />
                   </span>
+                  <ArrowUpRight size={16} className="execKpiArrow" />
                 </div>
-                <strong className="adminKpiValue">{c.pendingPets}</strong>
-                <span className="adminKpiHint">Awaiting moderation →</span>
-              </button>
-
-              <button
-                type="button"
-                className="adminKpiCard"
-                onClick={() => {
-                  setOrgStatus("pending");
-                  setMod("Shelters & rescues");
-                }}
-              >
-                <div className="adminKpiTop">
-                  <span className="adminKpiLabel">Pending shelters</span>
-                  <span className="adminKpiIcon warn">
-                    <Building2 size={17} />
-                  </span>
-                </div>
-                <strong className="adminKpiValue">{c.pendingOrgs}</strong>
-                <span className="adminKpiHint">Verification queue →</span>
-              </button>
-
-              <button
-                type="button"
-                className="adminKpiCard"
-                onClick={() => {
-                  setReportFilter("open");
-                  setMod("Reports");
-                }}
-              >
-                <div className="adminKpiTop">
-                  <span className="adminKpiLabel">Open reports</span>
-                  <span className="adminKpiIcon danger">
-                    <AlertTriangle size={17} />
-                  </span>
-                </div>
-                <strong className="adminKpiValue">{c.openReports}</strong>
-                <span className="adminKpiHint">Needs triage →</span>
-              </button>
-
-              <button
-                type="button"
-                className="adminKpiCard"
-                onClick={() => setMod("Applications & adoptions")}
-              >
-                <div className="adminKpiTop">
-                  <span className="adminKpiLabel">Applications</span>
-                  <span className="adminKpiIcon neutral">
-                    <FileCheck2 size={17} />
-                  </span>
-                </div>
-                <strong className="adminKpiValue">{c.totalApplications}</strong>
-                <span className="adminKpiHint">Active &amp; historical →</span>
-              </button>
-
-              <button
-                type="button"
-                className="adminKpiCard"
-                onClick={() => setMod("Applications & adoptions")}
-              >
-                <div className="adminKpiTop">
-                  <span className="adminKpiLabel">Completed adoptions</span>
-                  <span className="adminKpiIcon success">
-                    <CheckCircle2 size={17} />
-                  </span>
-                </div>
-                <strong className="adminKpiValue">
-                  {c.completedAdoptions}
+                <strong className="execKpiValue">
+                  {c.pendingPets + c.openReports}
                 </strong>
-                <span className="adminKpiHint">Recorded handovers →</span>
+                <span className="execKpiLabel">MODERATION QUEUE</span>
+                <span className="execKpiSub">
+                  {c.pendingPets} pets · {c.openReports} open reports
+                </span>
               </button>
 
               <button
                 type="button"
-                className="adminKpiCard"
-                onClick={() => setMod("Users")}
+                className="execKpiCard"
+                onClick={() => setMod("Homepage & content")}
               >
-                <div className="adminKpiTop">
-                  <span className="adminKpiLabel">Registered accounts</span>
-                  <span className="adminKpiIcon neutral">
-                    <Users size={17} />
+                <div className="execKpiTop">
+                  <span className="execKpiIcon indigo">
+                    <Sparkles size={18} />
                   </span>
+                  <ArrowUpRight size={16} className="execKpiArrow" />
                 </div>
-                <strong className="adminKpiValue">{c.totalUsers}</strong>
-                <span className="adminKpiHint">Manage roles &amp; access →</span>
-              </button>
-
-              <button
-                type="button"
-                className="adminKpiCard"
-                onClick={() => setMod("Notification delivery")}
-              >
-                <div className="adminKpiTop">
-                  <span className="adminKpiLabel">Email queue</span>
-                  <span
-                    className={
-                      "adminKpiIcon " + (c.failedEmails > 0 ? "danger" : "neutral")
-                    }
-                  >
-                    <Mail size={17} />
-                  </span>
-                </div>
-                <strong className="adminKpiValue">
-                  {c.queuedEmails} / {c.failedEmails}
+                <strong className="execKpiValue">
+                  {data.stories?.length || 0}
                 </strong>
-                <span className="adminKpiHint">Queued / Failed →</span>
+                <span className="execKpiLabel">CONTENT &amp; STORIES</span>
+                <span className="execKpiSub">
+                  {c.totalDonations} recorded rescue pledges
+                </span>
               </button>
             </section>
 
@@ -2447,6 +2506,7 @@ export function AdminDashboard({
           </div>
         )}
       </main>
+      </div>
 
       {pendingAction && (
         <div

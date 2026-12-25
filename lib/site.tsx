@@ -11,12 +11,18 @@ import {
   ArrowRight,
   ShoppingBag,
   PawPrint,
+  Mail,
+  Lock,
+  Eye,
+  EyeOff,
+  Phone,
+  ShieldCheck,
 } from "lucide-react";
 import { Home, Brand, Card, Stories } from "./home";
 import { Profile, Browse } from "./browse";
 import { Dashboard } from "./dashboard";
 import { AdminDashboard, AdminLogin } from "./admin";
-import { api, auth, endSession, isStaff, recovering, shop, formData, upload } from "./client";
+import { api, auth, endSession, headers, isStaff, recovering, shop, formData, upload } from "./client";
 import { pages } from "./content";
 import { PrintAgreement } from "./community-ui";
 import {
@@ -40,55 +46,147 @@ function buildNav(shopHref: string): [string, string][] {
     ["Shop now", shopHref],
   ];
 }
+function GoogleMark() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+      <path
+        fill="#4285F4"
+        d="M23.49 12.27c0-.79-.07-1.54-.2-2.27H12v4.3h6.45a5.52 5.52 0 0 1-2.39 3.62v3h3.87c2.26-2.08 3.56-5.15 3.56-8.65Z"
+      />
+      <path
+        fill="#34A853"
+        d="M12 24c3.24 0 5.95-1.07 7.93-2.91l-3.87-3a7.17 7.17 0 0 1-10.67-3.77H1.4v3.09A12 12 0 0 0 12 24Z"
+      />
+      <path
+        fill="#FBBC05"
+        d="M5.39 14.32a7.2 7.2 0 0 1 0-4.64V6.59H1.4a12 12 0 0 0 0 10.82l3.99-3.09Z"
+      />
+      <path
+        fill="#EA4335"
+        d="M12 4.75c1.76 0 3.34.61 4.58 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.4 6.59l3.99 3.09A7.16 7.16 0 0 1 12 4.75Z"
+      />
+    </svg>
+  );
+}
 function Login({
   demo,
   complete,
   message,
+  initialRegister = false,
 }: {
   demo: boolean;
   complete: () => Promise<string>;
   message: any;
+  initialRegister?: boolean;
 }) {
-  const [register, set] = useState(false);
+  const [register, set] = useState(initialRegister);
   const [recovery, setRecovery] = useState(false);
+  const [showPw, setShowPw] = useState(false);
+  const [agreed, setAgreed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState("");
-  const google = Boolean(auth) && process.env.NEXT_PUBLIC_GOOGLE_AUTH === "true";
+  useEffect(() => {
+    set(initialRegister);
+    setRecovery(false);
+    setFormError("");
+  }, [initialRegister]);
   // Finishes sign-in after Google or an email confirmation link returns here.
   useEffect(() => {
     if (!/access_token|type=signup/.test(location.hash) || recovering) return;
     auth?.auth.getSession().then(async ({ data }) => data.session && setFormError(await complete()));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  const handleGoogle = async () => {
+    if (!auth) {
+      setFormError("Google sign-in requires a configured Supabase project.");
+      return;
+    }
+    setFormError("");
+    const { error } = await auth.auth.signInWithOAuth({
+      provider: "google",
+      options: { redirectTo: location.href.split("#")[0] },
+    });
+    if (error) setFormError(error.message);
+  };
   return (
-    <main className="wrap inside">
-      <div className="login panel">
-        <img
-          className="loginLogo"
-          src="/media/logo.png"
-          alt="AdoptDontShop.com"
-        />
-        <h1>
+    <main className="authShell">
+      <div className={"authCard " + (register ? "authCardWide" : "")}>
+        <Link href="/" className="authBrand" aria-label="AdoptDontShop.com home">
+          <img
+            className="authLogo"
+            src="/media/logo.png"
+            alt="AdoptDontShop.com"
+          />
+        </Link>
+        <h1 className="authTitle">
           {recovery
-            ? "Reset your password"
+            ? "Reset Password"
             : register
-              ? "Create an account"
-              : "Welcome back"}
+              ? "Create Account"
+              : "Member Sign In"}
         </h1>
+        <p className="authSub">
+          {recovery
+            ? "Enter your email address and we’ll send you a secure password reset link."
+            : register
+              ? "Save favorite pets, apply to adopt or foster, and message rescues directly."
+              : "Access your saved pets, adoption applications, and caregiver messages."}
+        </p>
+
         {formError && (
-          <p role="alert" style={{ color: "#b91c1c", fontWeight: 700, margin: "4px 0 8px" }}>
+          <p className="authError" role="alert">
             {formError}
           </p>
         )}
+
+        {auth && !recovery && (
+          <>
+            <button
+              type="button"
+              className="googleBtn"
+              disabled={busy}
+              onClick={handleGoogle}
+            >
+              <GoogleMark />
+              {register ? "Sign up with Google" : "Continue with Google"}
+            </button>
+            <div className="authDivider" role="separator">
+              <span>
+                {register ? "OR SIGN UP WITH EMAIL" : "OR SIGN IN WITH EMAIL"}
+              </span>
+            </div>
+          </>
+        )}
+
         {auth && (
           <form
-            className="formGrid"
+            className="authForm"
             onSubmit={async (e) => {
               e.preventDefault();
               if (busy) return;
               setFormError("");
+              const values = formData(e.currentTarget);
+              const {
+                email,
+                password,
+                confirmPassword,
+                firstName,
+                lastName,
+                phone,
+              } = values;
+              if (register) {
+                if (password !== confirmPassword) {
+                  setFormError("Passwords do not match. Please re-enter them.");
+                  return;
+                }
+                if (!agreed) {
+                  setFormError(
+                    "Please agree to the Terms of Use and Privacy Policy to continue.",
+                  );
+                  return;
+                }
+              }
               setBusy(true);
-              const { email, password } = formData(e.currentTarget);
               try {
                 if (recovery) {
                   const res = await auth!.auth.resetPasswordForEmail(email, {
@@ -106,7 +204,13 @@ function Login({
                   const regRes = await fetch("/api/auth/signup", {
                     method: "POST",
                     headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ email, password }),
+                    body: JSON.stringify({
+                      email,
+                      password,
+                      firstName,
+                      lastName,
+                      phone,
+                    }),
                   });
                   const regData = await regRes.json().catch(() => ({}));
                   if (!regRes.ok) {
@@ -134,75 +238,177 @@ function Login({
               }
             }}
           >
-            <label>
-              Email
-              <input type="email" required name="email" />
+            {register && !recovery && (
+              <div className="authRowTwo">
+                <label className="authField">
+                  <span className="authLabel">FIRST NAME *</span>
+                  <span className="authInputWrap">
+                    <UserRound size={16} />
+                    <input
+                      type="text"
+                      name="firstName"
+                      required
+                      placeholder="Jane"
+                      autoComplete="given-name"
+                    />
+                  </span>
+                </label>
+                <label className="authField">
+                  <span className="authLabel">LAST NAME</span>
+                  <span className="authInputWrap">
+                    <UserRound size={16} />
+                    <input
+                      type="text"
+                      name="lastName"
+                      placeholder="Doe"
+                      autoComplete="family-name"
+                    />
+                  </span>
+                </label>
+              </div>
+            )}
+
+            <label className="authField">
+              <span className="authLabel">
+                {register ? "EMAIL ADDRESS *" : "EMAIL ADDRESS"}
+              </span>
+              <span className="authInputWrap">
+                <Mail size={16} />
+                <input
+                  type="email"
+                  name="email"
+                  required
+                  placeholder={register ? "jane.doe@example.com" : "name@example.com"}
+                  autoComplete="email"
+                />
+              </span>
             </label>
-            {!recovery && (
-              <label>
-                Password
-                <input type="password" minLength={8} required name="password" />
+
+            {register && !recovery && (
+              <label className="authField">
+                <span className="authLabel">PHONE NUMBER (OPTIONAL)</span>
+                <span className="authInputWrap">
+                  <Phone size={16} />
+                  <input
+                    type="tel"
+                    name="phone"
+                    placeholder="+1 (812) 595-4033"
+                    autoComplete="tel"
+                  />
+                </span>
               </label>
             )}
-            <button className="red" disabled={busy}>
+
+            {!recovery && (
+              <label className="authField">
+                <span className="authLabelRow">
+                  <span className="authLabel">
+                    {register ? "PASSWORD *" : "PASSWORD"}
+                  </span>
+                  {!register && (
+                    <button
+                      type="button"
+                      className="authInlineLink"
+                      onClick={() => {
+                        setFormError("");
+                        setRecovery(true);
+                      }}
+                    >
+                      Forgot Password?
+                    </button>
+                  )}
+                </span>
+                <span className="authInputWrap">
+                  <Lock size={16} />
+                  <input
+                    type={showPw ? "text" : "password"}
+                    name="password"
+                    minLength={8}
+                    required
+                    placeholder={register ? "Min. 8 characters" : "••••••••"}
+                    autoComplete={register ? "new-password" : "current-password"}
+                  />
+                  <button
+                    type="button"
+                    className="authEyeBtn"
+                    aria-label={showPw ? "Hide password" : "Show password"}
+                    onClick={() => setShowPw((v) => !v)}
+                  >
+                    {showPw ? <EyeOff size={16} /> : <Eye size={16} />}
+                  </button>
+                </span>
+              </label>
+            )}
+
+            {register && !recovery && (
+              <label className="authField">
+                <span className="authLabel">CONFIRM PASSWORD *</span>
+                <span className="authInputWrap">
+                  <Lock size={16} />
+                  <input
+                    type={showPw ? "text" : "password"}
+                    name="confirmPassword"
+                    minLength={8}
+                    required
+                    placeholder="Re-enter your password"
+                    autoComplete="new-password"
+                  />
+                </span>
+              </label>
+            )}
+
+            {register && !recovery && (
+              <label className="authTerms">
+                <input
+                  type="checkbox"
+                  checked={agreed}
+                  onChange={(e) => setAgreed(e.target.checked)}
+                />
+                <span>
+                  I agree to the <Link href="/terms">Terms of Use</Link> and{" "}
+                  <Link href="/privacy">Privacy Policy</Link>. I understand
+                  adoption applications are reviewed directly by shelters and
+                  caregivers.
+                </span>
+              </label>
+            )}
+
+            <button className="red authSubmit" disabled={busy}>
               {busy
                 ? "Please wait…"
                 : recovery
-                  ? "Send reset link"
+                  ? "Send Reset Link"
                   : register
-                    ? "Create account"
-                    : "Sign in"}
+                    ? "Create Account"
+                    : "Sign In to Portal"}
+              {!busy && <ArrowRight size={17} />}
             </button>
-            {!recovery && (
+
+            {recovery && (
               <button
                 type="button"
-                disabled={busy}
+                className="authBackBtn"
                 onClick={() => {
                   setFormError("");
-                  set(!register);
+                  setRecovery(false);
                 }}
               >
-                {register ? "Sign in instead" : "Create an account"}
-              </button>
-            )}
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => {
-                setFormError("");
-                setRecovery(!recovery);
-              }}
-            >
-              {recovery ? "Back to sign in" : "Forgot password?"}
-            </button>
-            {google && !recovery && (
-              <button
-                type="button"
-                onClick={() =>
-                  auth!.auth
-                    .signInWithOAuth({
-                      provider: "google",
-                      options: { redirectTo: location.href.split("#")[0] },
-                    })
-                    .then(({ error }) => error && setFormError(error.message))
-                }
-              >
-                Continue with Google
+                Back to Sign In
               </button>
             )}
           </form>
         )}
+
         {demo && (
-          <>
-            <p>Explore the local demo with one of these accounts.</p>
-            <div className="formGrid">
-              {[
-                "Adopter",
-                "Private owner",
-                "Shelter",
-              ].map((r, i) => (
+          <div className="authDemoBox">
+            <div className="authDivider" role="separator">
+              <span>LOCAL DEMO ACCOUNTS</span>
+            </div>
+            <div className="authDemoGrid">
+              {["Adopter", "Private owner", "Shelter"].map((r, i) => (
                 <button
                   key={r}
+                  type="button"
                   onClick={async () => {
                     try {
                       await api({ action: "demo", role: i + 1 });
@@ -213,17 +419,62 @@ function Login({
                   }}
                 >
                   {r}
-                  <ArrowRight size={16} />
+                  <ArrowRight size={15} />
                 </button>
               ))}
             </div>
-          </>
+          </div>
         )}
-        <p>
-          Work on the site team? <Link href="/admin/login">Admin sign in</Link>
-        </p>
+
         {!auth && !demo && (
-          <p>Sign-in requires a configured Supabase project.</p>
+          <p className="authError">
+            Sign-in requires a configured Supabase project.
+          </p>
+        )}
+
+        {!recovery && (
+          <div className="authFooter">
+            <p className="authSwitch">
+              {register ? (
+                <>
+                  Already have an account?{" "}
+                  <button
+                    type="button"
+                    className="authInlineLink"
+                    onClick={() => {
+                      setFormError("");
+                      set(false);
+                    }}
+                  >
+                    Sign in here →
+                  </button>
+                </>
+              ) : (
+                <>
+                  Don&apos;t have an account yet?{" "}
+                  <button
+                    type="button"
+                    className="authInlineLink"
+                    onClick={() => {
+                      setFormError("");
+                      set(true);
+                    }}
+                  >
+                    Create Account →
+                  </button>
+                </>
+              )}
+            </p>
+            <p className="authTrust">
+              <ShieldCheck size={15} />
+              {register
+                ? "256-Bit SSL Encrypted & Protected Account"
+                : "Secure 256-Bit Encrypted Member Session"}
+            </p>
+            <p className="authTeamLink">
+              Work on the site team? <Link href="/admin/login">Admin sign in</Link>
+            </p>
+          </div>
         )}
       </div>
     </main>
@@ -449,6 +700,11 @@ export default function Site({ initial }: { initial?: any }) {
     try {
       // An admin session in this browser would otherwise hide the member account.
       await fetch("/api/admin/auth", { method: "DELETE" });
+      // Persist the member session in Postgres (adoption.user_sessions) + httpOnly cookie.
+      await fetch("/api/auth/session", {
+        method: "POST",
+        headers: await headers(),
+      }).catch(() => {});
       const d = await api();
       if (isStaff(d.account)) {
         await endSession(d.demo);
@@ -579,8 +835,15 @@ export default function Site({ initial }: { initial?: any }) {
         <Link href="/pets">Browse adoptable pets</Link>
       </main>
     );
-  } else if (path === "/signin")
-    content = <Login demo={data.demo} complete={complete} message={message} />;
+  } else if (path === "/signin" || path === "/signup")
+    content = (
+      <Login
+        demo={data.demo}
+        complete={complete}
+        message={message}
+        initialRegister={path === "/signup"}
+      />
+    );
   else if (
     ["/dashboard", "/notifications", "/list", "/organizations/new"].includes(
       path,

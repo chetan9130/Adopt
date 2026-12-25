@@ -16,6 +16,7 @@ import {
 } from "../../../lib/platform";
 import { exportData } from "../../../lib/community";
 import { checkRateLimitAsync, clientIp } from "../../../lib/rate-limit";
+import { isSameOrigin } from "../../../lib/security";
 import { createClient } from "@supabase/supabase-js";
 
 export const dynamic = "force-dynamic";
@@ -36,12 +37,7 @@ async function handle(r: NextRequest, post: boolean) {
   try {
     const b = post ? await r.json() : {},
       view = r.nextUrl.searchParams.get("view");
-    if (post && r.headers.get("origin"))
-      requireValue(
-        new URL(r.headers.get("origin")!).host === r.headers.get("host"),
-        "Origin mismatch.",
-        403,
-      );
+    if (post) requireValue(isSameOrigin(r), "Origin mismatch.", 403);
     if (b.action === "demo") {
       requireValue(
         localRequest(r) && [0, 1, 2, 3, 4, 5].includes(b.role),

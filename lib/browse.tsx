@@ -693,6 +693,7 @@ export function Profile({
           )}
           {((["apply", "foster"].includes(mode) && account) || mode === "report") && (
             <form
+              key={mode + "-" + (account?.id || "")}
               className="panel formGrid"
               onSubmit={async (e) => {
                 e.preventDefault();
@@ -709,11 +710,11 @@ export function Profile({
                           : vals.message,
                         applicant_details: {
                           intent: isFoster ? "foster" : "adopt",
-                          full_name: vals.full_name || "",
-                          phone: vals.phone || "",
-                          housing: vals.housing || "",
-                          own_or_rent: vals.own_or_rent || "",
-                          other_pets: vals.other_pets || "",
+                          full_name: vals.full_name || account?.display_name || "",
+                          phone: vals.phone || account?.phone || "",
+                          housing: vals.housing || account?.housing || "",
+                          own_or_rent: vals.own_or_rent || account?.own_or_rent || "",
+                          other_pets: vals.other_pets || account?.other_pets || "",
                         },
                       };
                 const ok = await action(
@@ -729,6 +730,14 @@ export function Profile({
             >
               {mode !== "report" && (
                 <>
+                  <p className="sessionNote">
+                    Signed in as{" "}
+                    <strong>{account?.display_name || account?.email}</strong>
+                    {account?.display_name && account?.email
+                      ? ` (${account.email})`
+                      : ""}{" "}
+                    · Your saved profile details are pre-filled and synced for future applications.
+                  </p>
                   <label>
                     Your full name
                     <input name="full_name" required autoComplete="name" defaultValue={account?.display_name} />

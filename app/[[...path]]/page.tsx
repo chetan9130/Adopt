@@ -70,7 +70,9 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     title: r.title,
     description: r.description || undefined,
     alternates: { canonical: r.path },
-    robots: r.index ? undefined : { index: false },
+    robots: r.index
+      ? undefined
+      : { index: false, follow: false, nocache: true },
     openGraph: { title: r.title, description: r.description, url: r.path, siteName: r.name, images: [r.image] },
     twitter: { card: "summary_large_image" },
   };

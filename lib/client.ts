@@ -23,7 +23,10 @@ export const isStaff = (account: any) =>
   );
 /** Ends whichever session this browser holds. */
 export async function endSession(demo = false) {
-  await fetch("/api/admin/auth", { method: "DELETE" });
+  await Promise.allSettled([
+    fetch("/api/admin/auth", { method: "DELETE" }),
+    fetch("/api/auth/session", { method: "DELETE" }),
+  ]);
   if (demo) await api({ action: "demo", role: 0 });
   else await auth?.auth.signOut({ scope: "local" });
 }

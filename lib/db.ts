@@ -149,6 +149,20 @@ async function local() {
           ])
             await tx.exec(await readFile(path.join(process.cwd(), file), "utf8"));
         }
+        const sessionsTbl = await tx.query<{ existing: string | null }>(
+          "select to_regclass('adoption.user_sessions')::text existing",
+        );
+        if (!sessionsTbl.rows[0]?.existing) {
+          await tx.exec(
+            await readFile(
+              path.join(
+                process.cwd(),
+                "supabase/migrations/010_user_sessions.sql",
+              ),
+              "utf8",
+            ),
+          );
+        }
       });
       return db;
     })().catch((error) => {

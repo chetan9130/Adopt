@@ -1636,17 +1636,58 @@ export async function act(db: DB, id: string, b: any) {
     await privileged(db, () =>
       db.query("select id from pets where id=$1 for update", [p.id]),
     );
-    const detailsObj =
+    const applicantProfile = await privileged(db, () =>
+      one(
+        db,
+        "select email, display_name, phone, city, housing, own_or_rent, other_pets from accounts where id=$1",
+        [person],
+      ),
+    );
+    const rawDetails =
       b.applicant_details && typeof b.applicant_details === "object"
-        ? {
-            intent: str(b.applicant_details.intent || "adopt", 20),
-            full_name: str(b.applicant_details.full_name, 120),
-            phone: str(b.applicant_details.phone, 40),
-            housing: str(b.applicant_details.housing, 80),
-            own_or_rent: str(b.applicant_details.own_or_rent, 40),
-            other_pets: str(b.applicant_details.other_pets, 200),
-          }
+        ? b.applicant_details
         : {};
+    const detailsObj = {
+      intent: str(rawDetails.intent || "adopt", 20),
+      full_name: str(rawDetails.full_name || applicantProfile?.display_name || "", 120),
+      email: str(applicantProfile?.email || "", 200),
+      phone: str(rawDetails.phone || applicantProfile?.phone || "", 40),
+      city: str(rawDetails.city || applicantProfile?.city || "", 120),
+      housing: str(rawDetails.housing || applicantProfile?.housing || "", 80),
+      own_or_rent: str(rawDetails.own_or_rent || applicantProfile?.own_or_rent || "", 40),
+      other_pets: str(rawDetails.other_pets || applicantProfile?.other_pets || "", 200),
+    };
+    if (!b.asAdmin) {
+      // Sync applicant's submitted profile details back to their account & active DB sessions
+      // so every future adoption/foster application across the site is pre-filled automatically.
+      await privileged(db, async () => {
+        await db.query(
+          `update accounts set
+            display_name = case when $2 <> '' then $2 else display_name end,
+            phone = case when $3 <> '' then $3 else phone end,
+            housing = case when $4 <> '' then $4 else housing end,
+            own_or_rent = case when $5 <> '' then $5 else own_or_rent end,
+            other_pets = case when $6 <> '' then $6 else other_pets end
+           where id = $1`,
+          [
+            person,
+            detailsObj.full_name,
+            detailsObj.phone,
+            detailsObj.housing,
+            detailsObj.own_or_rent,
+            detailsObj.other_pets,
+          ],
+        );
+        await db.query(
+          `update user_sessions set
+            display_name = case when $2 <> '' then $2 else display_name end,
+            phone = case when $3 <> '' then $3 else phone end,
+            last_seen_at = now()
+           where account_id = $1 and revoked_at is null`,
+          [person, detailsObj.full_name, detailsObj.phone],
+        );
+      });
+    }
     if (b.asAdmin) await elevate(db);
     const submitted = await one(
       db,

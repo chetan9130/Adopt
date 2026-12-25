@@ -8,15 +8,23 @@ import {
 } from "../../../../lib/admin-auth";
 import { transaction } from "../../../../lib/db";
 import { checkRateLimitAsync, clientIp } from "../../../../lib/rate-limit";
+import { isSameOrigin } from "../../../../lib/security";
 
 export const dynamic = "force-dynamic";
 
 export async function POST(r: NextRequest) {
   try {
+    if (!isSameOrigin(r)) {
+      return NextResponse.json({ error: "Origin mismatch." }, { status: 403 });
+    }
     const ip = clientIp(r);
-    if (!(await checkRateLimitAsync(`admin-login:${ip}`, 15, 60_000))) {
+    // Strict brute-force protection: 5 failed attempts per IP trigger a 15-minute lockout
+    if (!(await checkRateLimitAsync(`admin-login:ip:${ip}`, 5, 15 * 60_000))) {
       return NextResponse.json(
-        { error: "Too many login attempts. Please wait a minute." },
+        {
+          error:
+            "Too many login attempts. Admin sign-in is locked for 15 minutes.",
+        },
         { status: 429 },
       );
     }
@@ -39,6 +47,19 @@ export async function POST(r: NextRequest) {
       return NextResponse.json(
         { error: "Enter both admin email and password." },
         { status: 400 },
+      );
+    }
+
+    // Also enforce per-account lockout so rotating IPs cannot brute-force ADMIN_EMAIL
+    if (
+      !(await checkRateLimitAsync(`admin-login:email:${email}`, 5, 15 * 60_000))
+    ) {
+      return NextResponse.json(
+        {
+          error:
+            "Too many login attempts for this account. Please wait 15 minutes.",
+        },
+        { status: 429 },
       );
     }
 
@@ -83,7 +104,10 @@ export async function POST(r: NextRequest) {
   }
 }
 
-export async function DELETE() {
+export async function DELETE(r: NextRequest) {
+  if (!isSameOrigin(r)) {
+    return NextResponse.json({ error: "Origin mismatch." }, { status: 403 });
+  }
   const res = NextResponse.json({ ok: true });
   res.cookies.set(ADMIN_COOKIE_NAME, "", {
     httpOnly: true,

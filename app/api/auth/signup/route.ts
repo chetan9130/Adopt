@@ -2,11 +2,15 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { checkRateLimitAsync, clientIp } from "../../../../lib/rate-limit";
 import { hosted, transaction } from "../../../../lib/db";
+import { isSameOrigin } from "../../../../lib/security";
 
 export const dynamic = "force-dynamic";
 
 export async function POST(r: NextRequest) {
   try {
+    if (!isSameOrigin(r)) {
+      return NextResponse.json({ error: "Origin mismatch." }, { status: 403 });
+    }
     const ip = clientIp(r);
     if (!(await checkRateLimitAsync(`signup:${ip}`, 10, 60_000))) {
       return NextResponse.json(
@@ -28,6 +32,10 @@ export async function POST(r: NextRequest) {
     const body = await r.json();
     const email = String(body?.email || "").trim().toLowerCase();
     const password = String(body?.password || "");
+    const firstName = String(body?.firstName || "").trim();
+    const lastName = String(body?.lastName || "").trim();
+    const phone = String(body?.phone || "").trim();
+    const displayName = [firstName, lastName].filter(Boolean).join(" ");
 
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       return NextResponse.json(
@@ -42,6 +50,29 @@ export async function POST(r: NextRequest) {
       );
     }
 
+    // Prevent unverified pre-hijacking of invited rescue staff or reserved admin emails
+    if (hosted && process.env.REQUIRE_EMAIL_VERIFICATION !== "true") {
+      const reserved = await transaction(async (db) => {
+        const res = await db.query(
+          `select 1 from adoption.organization_invites where lower(email) = $1 and status = 'pending'
+           union all
+           select 1 from adoption.accounts where lower(email) = $1 and (admin = true or role in ('admin','moderator'))
+           limit 1`,
+          [email],
+        );
+        return res.rows.length > 0;
+      });
+      if (reserved) {
+        return NextResponse.json(
+          {
+            error:
+              "This email requires verification or staff sign-in. Please contact an administrator.",
+          },
+          { status: 403 },
+        );
+      }
+    }
+
     // Requires a working email sender in Supabase Auth. Without this setting, addresses are
     // accepted unverified, so anyone can register an address they do not own.
     if (process.env.REQUIRE_EMAIL_VERIFICATION === "true") {
@@ -52,6 +83,12 @@ export async function POST(r: NextRequest) {
         email,
         password,
         options: {
+          data: {
+            first_name: firstName,
+            last_name: lastName,
+            display_name: displayName,
+            phone,
+          },
           emailRedirectTo:
             (process.env.SITE_URL || r.nextUrl.origin) + "/signin",
         },
@@ -70,6 +107,12 @@ export async function POST(r: NextRequest) {
       email,
       password,
       email_confirm: true,
+      user_metadata: {
+        first_name: firstName,
+        last_name: lastName,
+        display_name: displayName,
+        phone,
+      },
     });
 
     if (error) {
@@ -86,8 +129,8 @@ export async function POST(r: NextRequest) {
     if (hosted && data.user?.id) {
       await transaction(async (db) => {
         await db.query(
-          "insert into adoption.accounts(id,email) values($1,$2) on conflict(id) do update set email=excluded.email",
-          [data.user!.id, email],
+          "insert into adoption.accounts(id,email,display_name,phone) values($1,$2,$3,$4) on conflict(id) do update set email=excluded.email, display_name=case when excluded.display_name<>'' then excluded.display_name else adoption.accounts.display_name end, phone=case when excluded.phone<>'' then excluded.phone else adoption.accounts.phone end",
+          [data.user!.id, email, displayName, phone],
         );
       });
     }
