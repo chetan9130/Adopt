@@ -1,3 +1,4 @@
+import { earthRadius } from "./region";
 export const age = (months: number) =>
   months < 12
     ? months + " months"
@@ -13,6 +14,21 @@ export const daysLeft = (p: any): number | null => {
 export type Filters = Record<string, string>;
 export function matches(p: any, f: Filters, places: any[]) {
   if (p.status !== "available") return false;
+  const words = f.q?.trim().toLowerCase();
+  if (
+    words &&
+    !words
+      .split(/\s+/)
+      .every((w) =>
+        [p.name, p.breed, p.species, p.city, p.story]
+          .join(" ")
+          .toLowerCase()
+          .includes(w),
+      )
+  )
+    return false;
+  for (const key of ["vaccinated", "sterilized", "house_trained", "mixed"])
+    if (f[key] === "yes" && !p[key]) return false;
   for (const key of ["species", "breed", "sex", "size"])
     if (f[key] && p[key]?.toLowerCase() !== f[key].toLowerCase()) return false;
   if (
@@ -46,5 +62,5 @@ export function matches(p: any, f: Filters, places: any[]) {
     Math.cos(origin.lat * rad) *
       Math.cos(p.lat * rad) *
       Math.sin(((p.lon - origin.lon) * rad) / 2) ** 2;
-  return 3959 * 2 * Math.asin(Math.sqrt(Math.min(1, a))) <= Number(f.distance);
+  return earthRadius * 2 * Math.asin(Math.sqrt(Math.min(1, a))) <= Number(f.distance);
 }

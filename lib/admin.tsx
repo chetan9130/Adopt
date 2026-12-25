@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import {
   LayoutDashboard,
   PawPrint,
@@ -30,10 +31,17 @@ import {
   Eye,
   EyeOff,
 } from "lucide-react";
-import { api, auth, download, formData, headers } from "./client";
+import { api, auth, download, endSession, formData, headers, isStaff, localInput } from "./client";
+import { adminSections } from "./content";
+import { Listing, ShelterForm, Team, Workflow } from "./dashboard";
+import { Opportunities } from "./community-ui";
+import { AddApplication } from "./admin-extra";
+import { AnalyticsReport, QuickEdit, WebsiteText } from "./admin-extra";
 import { canApplyListingDecision } from "./moderation";
+import { ArticlesAdmin, ContactInbox } from "./admin-content";
+import { money } from "./region";
 
-export function AdminLogin({ onSuccess }: { onSuccess: () => void }) {
+export function AdminLogin({ demo, onSuccess }: { demo: boolean; onSuccess: () => void }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPw, setShowPw] = useState(false);
@@ -51,14 +59,21 @@ export function AdminLogin({ onSuccess }: { onSuccess: () => void }) {
         body: JSON.stringify({ email, password }),
       });
       if (res.ok) {
+        // One identity at a time: a member session in this browser ends here.
+        await auth?.auth.signOut({ scope: "local" });
         onSuccess();
         return;
       }
-      // Fallback: if Supabase Auth is configured, allow moderator/admin Supabase accounts
-      if (auth) {
+      // Other administrators and moderators use their own account. Members are refused.
+      if (auth && res.status === 401) {
         const supa = await auth.auth.signInWithPassword({ email, password });
         if (!supa.error && supa.data.session) {
-          onSuccess();
+          if (isStaff((await api()).account)) {
+            onSuccess();
+            return;
+          }
+          await endSession();
+          setErr("This account does not have admin access. Please use the member sign-in page.");
           return;
         }
       }
@@ -144,7 +159,27 @@ export function AdminLogin({ onSuccess }: { onSuccess: () => void }) {
         </form>
 
         <div className="adminLoginFoot">
-          <Link href="/">← Back to Adopt Don’t Shop</Link>
+          {demo && (
+            <p>
+              Local demo:{" "}
+              {["Administrator", "Moderator"].map((r, i) => (
+                <button
+                  key={r}
+                  type="button"
+                  className="adminBtn"
+                  onClick={() =>
+                    api({ action: "demo", role: 4 + i })
+                      .then(onSuccess)
+                      .catch((e) => setErr(e.message))
+                  }
+                >
+                  {r}
+                </button>
+              ))}
+            </p>
+          )}
+          <Link href="/signin">Member sign in</Link> ·{" "}
+          <Link href="/">Back to Adopt Don’t Shop</Link>
         </div>
       </div>
     </div>
@@ -153,11 +188,15 @@ export function AdminLogin({ onSuccess }: { onSuccess: () => void }) {
 
 type ModuleKey =
   | "Overview"
+  | "Analytics report"
+  | "Website text"
   | "Pet listings"
   | "Shelters & rescues"
   | "Users"
   | "Applications & adoptions"
   | "Reports"
+  | "Contact inbox"
+  | "Articles"
   | "Homepage & content"
   | "Notification delivery"
   | "Settings & audit logs";
@@ -168,7 +207,10 @@ const NAV_GROUPS: {
 }[] = [
   {
     label: "Workspace",
-    items: [{ key: "Overview", Icon: LayoutDashboard }],
+    items: [
+      { key: "Overview", Icon: LayoutDashboard },
+      { key: "Analytics report", Icon: FileText },
+    ],
   },
   {
     label: "Moderation",
@@ -176,6 +218,7 @@ const NAV_GROUPS: {
       { key: "Pet listings", Icon: PawPrint, badgeKey: "pendingPets" },
       { key: "Shelters & rescues", Icon: Building2, badgeKey: "pendingOrgs" },
       { key: "Reports", Icon: Flag, badgeKey: "openReports" },
+      { key: "Contact inbox", Icon: Mail, badgeKey: "openContacts" },
     ],
   },
   {
@@ -194,6 +237,8 @@ const NAV_GROUPS: {
     label: "Publishing & System",
     items: [
       { key: "Homepage & content", Icon: Sparkles, badgeKey: "pendingStories" },
+      { key: "Articles", Icon: FileText },
+      { key: "Website text", Icon: FileText },
       { key: "Settings & audit logs", Icon: Settings },
     ],
   },
@@ -211,6 +256,11 @@ const MODULE_META: Record<ModuleKey, string> = {
     "Audit adoption workflow timelines, handover records, and signed agreements.",
   Reports:
     "Triage user-submitted listing reports with internal notes and documented outcomes.",
+  "Analytics report":
+    "Listings, applications and adoptions over time, with printing and spreadsheet export.",
+  "Website text": "Edit the homepage wording, announcement and information pages.",
+  "Contact inbox": "Read messages and abuse reports sent from the public site.",
+  Articles: "Write, schedule and publish pet care resources.",
   "Homepage & content":
     "Curate featured pets, verified urgent deadlines, Happy Tails stories, and subscribers.",
   "Notification delivery":
@@ -257,12 +307,14 @@ function badgeTone(status: string): string {
 }
 
 export function AdminDashboard({
+  section,
   version,
   action,
   message,
   onReload,
   onSignOut,
 }: {
+  section: string;
   version: number;
   action: (body: any, success: string) => Promise<boolean>;
   message: (msg: string) => void;
@@ -271,7 +323,22 @@ export function AdminDashboard({
 }) {
   const [data, setData] = useState<any>(null);
   const [error, setError] = useState("");
-  const [mod, setMod] = useState<ModuleKey>("Overview");
+  const mod = (adminSections[section] || "Overview") as ModuleKey;
+  const edit = useSearchParams().get("edit") || "";
+  // pushState changes the address without a server round trip. Next keeps its hooks in sync.
+  const go = (slug: string, record = "") => {
+    window.history.pushState(
+      null,
+      "",
+      "/admin" +
+        (slug && "/" + slug) +
+        (record && "?edit=" + encodeURIComponent(record)),
+    );
+    window.scrollTo(0, 0);
+  };
+  const setMod = (key: ModuleKey) =>
+    go(Object.keys(adminSections).find((s) => adminSections[s] === key) || "");
+  const [manage, setManage] = useState("");
   const [delivering, setDelivering] = useState(false);
 
   // Filters
@@ -324,16 +391,22 @@ export function AdminDashboard({
     return () => window.removeEventListener("keydown", onKey);
   }, [pendingAction]);
 
-  if (error) {
+  if (error && !data) {
     return (
       <main className="wrap inside">
         <div className="adminErrorCard">
           <ShieldCheck size={32} color="#d71f30" />
           <h1>Admin dashboard</h1>
           <p>{error}</p>
-          <Link className="red" href="/dashboard">
-            Back to my dashboard
-          </Link>
+          <div className="actions">
+            <button className="red" onClick={onReload}>
+              Try again
+            </button>
+            {onSignOut && (
+              <button onClick={onSignOut}>Sign in with another account</button>
+            )}
+            <Link href="/dashboard">Back to my dashboard</Link>
+          </div>
         </div>
       </main>
     );
@@ -400,12 +473,12 @@ export function AdminDashboard({
     if (appStage === "submitted" && a.status !== "submitted") return false;
     if (
       appStage === "reviewing" &&
-      !["reviewing", "info requested"].includes(a.status)
+      !["reviewing", "info requested", "shortlisted"].includes(a.status)
     )
       return false;
     if (
       appStage === "meeting" &&
-      !["meeting proposed", "meeting confirmed"].includes(a.status)
+      !["meeting proposed", "meeting confirmed", "home verification"].includes(a.status)
     )
       return false;
     if (appStage === "accepted" && a.status !== "accepted") return false;
@@ -500,20 +573,11 @@ export function AdminDashboard({
 
         <div className="adminSidebarFoot">
           <Link href="/dashboard" className="adminFootLink">
-            User dashboard <ExternalLink size={14} />
+            My own dashboard <ExternalLink size={14} />
           </Link>
           <Link href="/" className="adminFootLink">
-            Public catalog <ExternalLink size={14} />
+            View website <ExternalLink size={14} />
           </Link>
-          {onSignOut && (
-            <button
-              type="button"
-              className="adminFootSignOut"
-              onClick={onSignOut}
-            >
-              <LogOut size={14} /> Sign out
-            </button>
-          )}
         </div>
       </aside>
 
@@ -527,6 +591,31 @@ export function AdminDashboard({
             <p className="adminSubtitle">{MODULE_META[mod]}</p>
           </div>
           <div className="adminTopActions">
+            {isAdmin && (
+              <>
+                <button
+                  type="button"
+                  className="adminBtn primary"
+                  onClick={() => go("listings", "new")}
+                >
+                  <PawPrint size={15} /> Add pet
+                </button>
+                <button
+                  type="button"
+                  className="adminBtn primary"
+                  onClick={() => go("shelters", "new")}
+                >
+                  <Building2 size={15} /> Add shelter
+                </button>
+                <button
+                  type="button"
+                  className="adminBtn primary"
+                  onClick={() => go("applications", "new")}
+                >
+                  <FileCheck2 size={15} /> Add application
+                </button>
+              </>
+            )}
             <button
               type="button"
               className="adminBtn"
@@ -536,9 +625,66 @@ export function AdminDashboard({
               <RefreshCw size={15} />
               Refresh
             </button>
+            {onSignOut && (
+              <button type="button" className="adminBtn" onClick={onSignOut}>
+                <LogOut size={15} /> Sign out
+              </button>
+            )}
           </div>
         </header>
 
+        {mod === "Analytics report" && <AnalyticsReport data={data} open={go} />}
+        {mod === "Website text" &&
+          (isAdmin ? (
+            <WebsiteText
+              settings={data.settings}
+              action={action}
+              edit={edit}
+              setEdit={(page) => go("pages", page)}
+            />
+          ) : (
+            <p className="adminEmpty">Only administrators can edit website text.</p>
+          ))}
+        {isAdmin && edit === "new" && mod === "Pet listings" && (
+          <Listing
+            admin
+            orgs={data.organizations.filter((o: any) => o.status === "approved")}
+            pet={null}
+            action={action}
+            message={message}
+            done={() => go("listings")}
+          />
+        )}
+        {isAdmin && edit === "new" && mod === "Shelters & rescues" && (
+          <ShelterForm
+            admin
+            action={action}
+            message={message}
+            done={() => go("shelters")}
+          />
+        )}
+        {isAdmin && edit === "new" && mod === "Applications & adoptions" && (
+          <AddApplication
+            pets={data.pets.filter((p: any) => p.status === "available")}
+            action={action}
+            done={() => go("applications")}
+          />
+        )}
+        {mod === "Pet listings" &&
+          isAdmin &&
+          data.pets
+            .filter((p: any) => p.id === edit)
+            .map((p: any) => (
+              <Listing
+                key={p.id}
+                admin
+                orgs={[]}
+                pet={p}
+                action={action}
+                message={message}
+                done={() => go("listings")}
+              />
+            ))}
         {mod === "Overview" && (
           <div className="adminSectionStack">
             <section className="adminKpiGrid" aria-label="Platform metrics">
@@ -875,6 +1021,9 @@ export function AdminDashboard({
                       <div className="adminRowHeader">
                         <h3>{p.name}</h3>
                         <span className={badgeTone(p.status)}>{p.status}</span>
+                        {p.possible_duplicate && (
+                          <span className="adminBadge danger">Possible duplicate</span>
+                        )}
                         {p.featured && (
                           <span className="adminBadge warn">
                             <Star size={12} /> Featured
@@ -917,6 +1066,25 @@ export function AdminDashboard({
                             }
                           >
                             Approve &amp; Publish
+                          </button>
+                        )}
+                        {isAdmin && ["draft", "archived"].includes(p.status) && (
+                          <button
+                            type="button"
+                            className="adminBtn primary"
+                            onClick={() =>
+                              action(
+                                {
+                                  action: "listingDecision",
+                                  id: p.id,
+                                  decision: "approve",
+                                  asAdmin: true,
+                                },
+                                `${p.name} published.`,
+                              )
+                            }
+                          >
+                            Publish
                           </button>
                         )}
                         {canApplyListingDecision(
@@ -1027,6 +1195,16 @@ export function AdminDashboard({
                           <Star size={14} />
                           {p.featured ? "Unfeature" : "Feature"}
                         </button>
+                        {isAdmin && (
+                          <button
+                            type="button"
+                            className="adminBtn"
+                            aria-label={"Edit " + p.name}
+                            onClick={() => go("listings", p.id)}
+                          >
+                            Edit
+                          </button>
+                        )}
                         <Link
                           className="adminLinkBtn"
                           href={`/pets/${p.id}`}
@@ -1076,7 +1254,7 @@ export function AdminDashboard({
               </div>
             ) : (
               <div className="adminRecordList">
-                {filteredOrgs.map((o: any) => {
+                {[...filteredOrgs].sort((x: any, y: any) => Number(y.id === edit) - Number(x.id === edit)).map((o: any) => {
                   const members = data.staff.filter((s: any) => s.org === o.id);
                   return (
                     <article className="adminCard" key={o.id}>
@@ -1110,6 +1288,45 @@ export function AdminDashboard({
                         )}
                       </div>
                       <div className="adminActionBar">
+                        {isAdmin && (
+                          <QuickEdit
+                            label={"Edit " + o.name}
+                            fields={[
+                              ["name", "Name", o.name],
+                              ["description", "Description", o.description, true],
+                              ["city", "City", o.city],
+                              ["website", "Website", o.website],
+                            ]}
+                            send={(v) =>
+                              action(
+                                { action: "orgProfile", id: o.id, ...v },
+                                "Organization updated.",
+                              )
+                            }
+                          />
+                        )}
+                        {isAdmin && (
+                          <QuickEdit
+                            label="Change owner"
+                            fields={[["owner_email", "New owner’s account email", ""]]}
+                            send={(v) =>
+                              action(
+                                { action: "orgOwner", id: o.id, ...v },
+                                "Owner changed.",
+                              )
+                            }
+                          />
+                        )}
+                        {isAdmin && (
+                          <button
+                            type="button"
+                            className="adminBtn"
+                            aria-expanded={manage === o.id}
+                            onClick={() => setManage(manage === o.id ? "" : o.id)}
+                          >
+                            {manage === o.id ? "Hide team & volunteers" : "Team & volunteers"}
+                          </button>
+                        )}
                         {o.verification && (
                           <button
                             type="button"
@@ -1178,6 +1395,18 @@ export function AdminDashboard({
                           Suspend
                         </button>
                       </div>
+                      {manage === o.id && (
+                        <>
+                          <h3>Team</h3>
+                          <Team o={o} d={data} action={action} />
+                          {o.status === "approved" && (
+                            <>
+                              <h3>Volunteering</h3>
+                              <Opportunities o={o} d={data} action={action} />
+                            </>
+                          )}
+                        </>
+                      )}
                     </article>
                   );
                 })}
@@ -1257,6 +1486,20 @@ export function AdminDashboard({
                               <span className="adminSubCell">Current user</span>
                             ) : (
                               <div className="adminInlineControls">
+                                <QuickEdit
+                                  label="Edit"
+                                  fields={[
+                                    ["display_name", "Name", u.display_name],
+                                    ["phone", "Phone", u.phone],
+                                    ["city", "City", u.city],
+                                  ]}
+                                  send={(v) =>
+                                    action(
+                                      { action: "userEdit", id: u.id, ...v },
+                                      "Account updated.",
+                                    )
+                                  }
+                                />
                                 <select
                                   aria-label={`Role for ${u.email}`}
                                   value={u.role}
@@ -1419,8 +1662,8 @@ export function AdminDashboard({
             <section className="adminCard adminTableWrap">
               <div className="adminCardHead">
                 <h2>
-                  Donation pledges ({(data.donations || []).length} · $
-                  {((c.donationTotalCents || 0) / 100).toFixed(2)})
+                  Donation pledges ({(data.donations || []).length} ·{" "}
+                  {money(c.donationTotalCents || 0)})
                 </h2>
                 <small>Recorded rescue support pledges</small>
               </div>
@@ -1442,7 +1685,7 @@ export function AdminDashboard({
                       <tr key={d.id}>
                         <td>
                           <strong>
-                            ${(Number(d.amount_cents || 0) / 100).toFixed(2)}
+                            {money(Number(d.amount_cents || 0))}
                           </strong>
                         </td>
                         <td>
@@ -1531,6 +1774,26 @@ export function AdminDashboard({
                             <strong>Meeting:</strong>{" "}
                             {new Date(a.meeting).toLocaleString()} · {a.details}
                           </div>
+                        )}
+                        {isAdmin && (
+                          <button
+                            type="button"
+                            className="adminBtn"
+                            aria-expanded={manage === a.id}
+                            onClick={() => setManage(manage === a.id ? "" : a.id)}
+                          >
+                            {manage === a.id ? "Hide steps" : "Manage application"}
+                          </button>
+                        )}
+                        {manage === a.id && (
+                          <Workflow
+                            key={a.id + a.status}
+                            a={{ ...a, name: a.pet_name, caregiver: true, adminView: true }}
+                            d={data}
+                            events={[]}
+                            action={action}
+                            message={message}
+                          />
                         )}
                         {a.status !== "completed" && (
                           <div className="adminActionBar">
@@ -1744,6 +2007,18 @@ export function AdminDashboard({
           </div>
         )}
 
+        {mod === "Contact inbox" && (
+          <ContactInbox contacts={data.contacts} action={action} />
+        )}
+        {mod === "Articles" && (
+          <ArticlesAdmin
+            key={edit}
+            open={edit}
+            articles={data.articles}
+            action={action}
+            message={message}
+          />
+        )}
         {mod === "Homepage & content" && (
           <div className="adminSectionStack">
             <section className="adminCard adminTableWrap">
@@ -1818,13 +2093,7 @@ export function AdminDashboard({
                               aria-label={`Urgent deadline for ${p.name}`}
                               type="datetime-local"
                               name="deadline"
-                              defaultValue={
-                                p.deadline
-                                  ? new Date(p.deadline)
-                                      .toISOString()
-                                      .slice(0, 16)
-                                  : ""
-                              }
+                              defaultValue={localInput(p.deadline)}
                             />
                             <button className="adminBtn">Save</button>
                           </form>
@@ -1850,6 +2119,21 @@ export function AdminDashboard({
                       </div>
                       <p className="adminExcerpt">{s.quote}</p>
                       <div className="adminActionBar">
+                        {isAdmin && (
+                          <QuickEdit
+                            label="Edit"
+                            fields={[
+                              ["names", "Names", s.names],
+                              ["quote", "Story", s.quote, true],
+                            ]}
+                            send={(v) =>
+                              action(
+                                { action: "storyEdit", id: s.id, ...v },
+                                "Story updated.",
+                              )
+                            }
+                          />
+                        )}
                         {s.status !== "published" && (
                           <button
                             type="button"

@@ -142,6 +142,11 @@ test("review, permissions, alerts, withdrawal, meetings and transactional handov
   await send({ action: "confirm", id });
   await login(2);
   await send({ action: "accept", id });
+  await send({ action: "handover", id }, false);
+  await send({ action: "signAgreement", id: id, name: "Test Person", consent: true });
+  await login(1);
+  await send({ action: "signAgreement", id: id, name: "Test Person", consent: true });
+  await login(2);
   await send({ action: "handover", id });
   await send({ action: "handover", id }, false);
   const final = await dash();

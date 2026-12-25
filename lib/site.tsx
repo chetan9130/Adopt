@@ -16,7 +16,20 @@ import { Home, Brand, Card, Stories } from "./home";
 import { Profile, Browse } from "./browse";
 import { Dashboard } from "./dashboard";
 import { AdminDashboard, AdminLogin } from "./admin";
-import { api, auth, shop, formData, upload } from "./client";
+import { api, auth, endSession, isStaff, recovering, shop, formData, upload } from "./client";
+import { pages } from "./content";
+import { PrintAgreement } from "./community-ui";
+import {
+  Article,
+  Contact,
+  InfoPage,
+  Match,
+  ResetPassword,
+  Resources,
+  Shelter,
+  Unsubscribe,
+  Volunteer,
+} from "./pages";
 function buildNav(shopHref: string): [string, string][] {
   return [
     ["Dogs", "/pets?species=Dog"],
@@ -33,13 +46,20 @@ function Login({
   message,
 }: {
   demo: boolean;
-  complete: any;
+  complete: () => Promise<string>;
   message: any;
 }) {
   const [register, set] = useState(false);
   const [recovery, setRecovery] = useState(false);
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState("");
+  const google = Boolean(auth) && process.env.NEXT_PUBLIC_GOOGLE_AUTH === "true";
+  // Finishes sign-in after Google or an email confirmation link returns here.
+  useEffect(() => {
+    if (!/access_token|type=signup/.test(location.hash) || recovering) return;
+    auth?.auth.getSession().then(async ({ data }) => data.session && setFormError(await complete()));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   return (
     <main className="wrap inside">
       <div className="login panel">
@@ -74,7 +94,7 @@ function Login({
                   const res = await auth!.auth.resetPasswordForEmail(email, {
                     redirectTo:
                       typeof window !== "undefined"
-                        ? window.location.origin + "/signin"
+                        ? window.location.origin + "/reset-password"
                         : undefined,
                   });
                   if (res.error) throw res.error;
@@ -92,13 +112,18 @@ function Login({
                   if (!regRes.ok) {
                     throw new Error(regData.error || "Unable to create account.");
                   }
+                  if (regData.confirm) {
+                    message("Check your email to confirm your account, then sign in.");
+                    set(false);
+                    return;
+                  }
                 }
                 const result = await auth!.auth.signInWithPassword({
                   email,
                   password,
                 });
                 if (result.error) throw result.error;
-                if (result.data.session) complete();
+                if (result.data.session) setFormError(await complete());
                 else message("Check your email to confirm your account.");
               } catch (err: any) {
                 const text = err?.message || "Unable to sign in.";
@@ -150,6 +175,21 @@ function Login({
             >
               {recovery ? "Back to sign in" : "Forgot password?"}
             </button>
+            {google && !recovery && (
+              <button
+                type="button"
+                onClick={() =>
+                  auth!.auth
+                    .signInWithOAuth({
+                      provider: "google",
+                      options: { redirectTo: location.href.split("#")[0] },
+                    })
+                    .then(({ error }) => error && setFormError(error.message))
+                }
+              >
+                Continue with Google
+              </button>
+            )}
           </form>
         )}
         {demo && (
@@ -160,15 +200,13 @@ function Login({
                 "Adopter",
                 "Private owner",
                 "Shelter",
-                "Administrator",
-                "Moderator",
               ].map((r, i) => (
                 <button
                   key={r}
                   onClick={async () => {
                     try {
                       await api({ action: "demo", role: i + 1 });
-                      complete();
+                      setFormError(await complete());
                     } catch (err: any) {
                       message(err.message);
                     }
@@ -181,6 +219,9 @@ function Login({
             </div>
           </>
         )}
+        <p>
+          Work on the site team? <Link href="/admin/login">Admin sign in</Link>
+        </p>
         {!auth && !demo && (
           <p>Sign-in requires a configured Supabase project.</p>
         )}
@@ -222,15 +263,19 @@ function Footer({
         <div>
           <b>For caregivers</b>
           <Link href="/list">List a pet</Link>
+          <Link href="/how-rehoming-works">How rehoming works</Link>
           <Link href="/organizations/new">Register a rescue</Link>
           <Link href="/dashboard">My dashboard</Link>
         </div>
         <div>
-          <b>About us</b>
-          <Link href="/stories">Happy tails</Link>
-          <Link href="/shelters">Partner rescues</Link>
-          <Link href="/privacy">Privacy</Link>
-          <Link href="/terms">Terms of use</Link>
+          <b>Help &amp; advice</b>
+          <Link href="/match">Find my match</Link>
+          <Link href="/how-adoption-works">How adoption works</Link>
+          <Link href="/resources">Pet care resources</Link>
+          <Link href="/foster">Foster a pet</Link>
+          <Link href="/volunteer">Volunteer</Link>
+          <Link href="/donate">Donate</Link>
+          <Link href="/faq">FAQs</Link>
         </div>
         <div>
           <b>
@@ -277,30 +322,21 @@ function Footer({
         <span>
           © {siteName} {demo ? " · Demo pets and stories" : ""}
         </span>
-        {supportEmail && (
+        {supportEmail && !supportEmail.endsWith(".example") && (
           <a href={"mailto:" + supportEmail}>Contact: {supportEmail}</a>
         )}
+        <Link href="/about">About us</Link>
+        <Link href="/contact">Contact us</Link>
+        <Link href="/guidelines">Guidelines</Link>
+        <Link href="/report-abuse">Report abuse</Link>
         <Link href="/privacy">Privacy</Link>
         <Link href="/terms">Terms of use</Link>
         <Link href="/accessibility">Accessibility</Link>
+        <Link href="/admin/login">Admin sign in</Link>
       </div>
     </footer>
   );
 }
-const info: Record<string, [string, string]> = {
-  "/privacy": [
-    "Privacy",
-    "Public profiles display a pet’s approximate location. Applications, meeting arrangements and adoption agreements are accessible to the people involved in the adoption. You can manage new pet alerts in your dashboard.",
-  ],
-  "/terms": [
-    "Terms of use",
-    "Provide accurate information about pets and your organization. Only upload photographs and documents you have permission to share. Caregivers review applications and coordinate meetings directly with applicants.",
-  ],
-  "/accessibility": [
-    "Accessibility",
-    "Search, listings, and application forms support keyboard navigation. Use the labeled controls to filter pets and follow application updates in your dashboard.",
-  ],
-};
 export default function Site({ initial }: { initial?: any }) {
   const path = usePathname(),
     router = useRouter(),
@@ -310,7 +346,13 @@ export default function Site({ initial }: { initial?: any }) {
     [version, reload] = useState(0),
     [menu, setMenu] = useState(false),
     [account, setAccount] = useState(false),
-    [msg, message] = useState("");
+    [msg, message] = useState(""),
+    // The page arrives signed out. This turns true once the visitor's own session is known.
+    [checked, setChecked] = useState(false),
+    [entering, setEntering] = useState(false),
+    [adminIn, setAdminIn] = useState(false);
+  const signedIn = Boolean(data?.user) || adminIn;
+  const isAdminRoute = path === "/admin" || path.startsWith("/admin/");
   useEffect(() => {
     let alive = true;
     api()
@@ -318,16 +360,21 @@ export default function Site({ initial }: { initial?: any }) {
         if (alive) {
           set(d);
           setError("");
+          setChecked(true);
+          // From here the server's answer decides whether the admin panel is open.
+          setAdminIn(false);
         }
       })
       .catch((e) => alive && setError(e.message));
     return () => {
       alive = false;
     };
-  }, [version, path]);
+  // Moving between admin sections does not need the public catalog again.
+  }, [version, path.startsWith("/admin") ? "/admin" : path]);
   useEffect(() => {
     setMenu(false);
     setAccount(false);
+    setEntering(false);
   }, [path, params]);
   useEffect(() => {
     if (!msg) return;
@@ -340,20 +387,25 @@ export default function Site({ initial }: { initial?: any }) {
   const supportEmail = data?.settings?.support_email || "";
   const nav = buildNav(shopHref);
   useEffect(() => {
-    if (siteName && typeof document !== "undefined") {
-      document.title = `${siteName} | Find your pet`;
-    }
-  }, [siteName]);
-  const login = () =>
+    // Supabase falls back to the site URL when a redirect is not allow-listed.
+    if (recovering && path !== "/reset-password") router.replace("/reset-password");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const login = (next?: any) =>
     router.push(
       "/signin?next=" +
-        encodeURIComponent(path + (params.size ? "?" + params : "")),
+        encodeURIComponent(
+          typeof next === "string"
+            ? next
+            : path + (params.size ? "?" + params : ""),
+        ),
     );
   const action = async (body: any, success: string) => {
-    if (!data?.user) {
-      login();
+    if (!signedIn) {
+      if (!isAdminRoute) login();
       return false;
     }
+    message("Saving…");
     try {
       await api(body);
       message(success);
@@ -392,20 +444,90 @@ export default function Site({ initial }: { initial?: any }) {
       onShare={sharePet}
     />
   );
-  const complete = () => {
-    reload((n) => n + 1);
-    const next = params.get("next") || "/dashboard";
-    router.replace(
-      next.startsWith("/") && !next.startsWith("//") && !next.includes("\\")
-        ? next
-        : "/dashboard",
-    );
+  /** Finishes a member sign-in. Returns the reason when it is refused. */
+  const complete = async () => {
+    try {
+      // An admin session in this browser would otherwise hide the member account.
+      await fetch("/api/admin/auth", { method: "DELETE" });
+      const d = await api();
+      if (isStaff(d.account)) {
+        await endSession(d.demo);
+        set({ ...d, user: null, account: null });
+        setChecked(true);
+        return "This is an administrator account. Please use the admin sign-in page.";
+      }
+      setEntering(true);
+      set(d);
+      setError("");
+      setChecked(true);
+      const next = params.get("next") || "";
+      router.replace(
+        next.startsWith("/") && !next.startsWith("//") && !next.includes("\\") && !next.startsWith("/admin")
+          ? next
+          : "/dashboard",
+      );
+      return "";
+    } catch (e: any) {
+      setEntering(false);
+      return e.message as string;
+    }
   };
+  const adminSignedIn = () => {
+    // Open the panel straight away. It loads its own data and reports any access problem.
+    setAdminIn(true);
+    reload((n) => n + 1);
+    if (path === "/admin/login") router.replace("/admin");
+  };
+  const staffRole = data?.account?.suspended
+    ? ""
+    : data?.account?.admin || data?.account?.role === "admin"
+      ? "admin"
+      : data?.account?.role === "moderator"
+        ? "moderator"
+        : "";
+  const [, area, record] = path.split("/");
+  // Where an administrator edits what this page shows.
+  const editLink =
+    area === "pets" && record
+      ? "/admin/listings?edit=" + record
+      : area === "shelters" && record
+        ? "/admin/shelters?edit=" + record
+        : area === "resources" && record
+          ? "/admin/articles?edit=" + record
+          : area === "stories"
+            ? "/admin/content"
+            : path === "/" || pages[path]
+              ? "/admin/pages" + (pages[path] ? "?edit=" + path : "")
+              : "";
+  // Members never see the panel, only its sign-in page. The server checks this as well.
+  const showAdmin = isAdminRoute && (adminIn || !!staffRole);
   let content;
-  if (error)
+  if (showAdmin)
+    content = (
+      <AdminDashboard
+        section={path.split("/")[2] || ""}
+        version={version}
+        action={action}
+        message={message}
+        onReload={() => reload((n) => n + 1)}
+        onSignOut={async () => {
+          try {
+            await endSession(data?.demo);
+          } finally {
+            setAdminIn(false);
+            set((d: any) => d && { ...d, user: null, account: null });
+            reload((n) => n + 1);
+            router.replace("/admin/login");
+          }
+        }}
+      />
+    );
+  else if (path === "/admin/login" || (isAdminRoute && checked))
+    content = <AdminLogin demo={!!data?.demo} onSuccess={adminSignedIn} />;
+  else if (error && !(data && checked))
     content = (
       <main className="inside wrap">
-        <h1>Unable to load pets</h1>
+        <h1>{isAdminRoute ? "Unable to open the admin dashboard" : "Unable to load pets"}</h1>
         <p>{error}</p>
         <button onClick={() => reload((n) => n + 1)}>Try again</button>
       </main>
@@ -413,7 +535,13 @@ export default function Site({ initial }: { initial?: any }) {
   else if (!data)
     content = (
       <main className="inside wrap" aria-busy="true">
-        Loading adoptable pets…
+        {isAdminRoute ? "Opening the admin dashboard…" : "Loading adoptable pets…"}
+      </main>
+    );
+  else if (entering)
+    content = (
+      <main className="inside wrap" aria-busy="true">
+        Signing you in…
       </main>
     );
   else if (path === "/")
@@ -430,6 +558,20 @@ export default function Site({ initial }: { initial?: any }) {
         onFav={fav}
         action={action}
         message={message}
+        account={data.account}
+        login={login}
+        similar={data.pets
+          .filter(
+            (x: any) =>
+              x.id !== p.id && x.status === "available" && x.species === p.species,
+          )
+          .sort(
+            (a: any, b: any) =>
+              Number(b.city === p.city) - Number(a.city === p.city) ||
+              Number(b.size === p.size) - Number(a.size === p.size),
+          )
+          .slice(0, 3)
+          .map(card)}
       />
     ) : (
       <main className="wrap inside">
@@ -439,47 +581,16 @@ export default function Site({ initial }: { initial?: any }) {
     );
   } else if (path === "/signin")
     content = <Login demo={data.demo} complete={complete} message={message} />;
-  else if (path === "/admin/login")
-    content = (
-      <AdminLogin
-        onSuccess={() => {
-          reload((n) => n + 1);
-          router.replace("/admin");
-        }}
-      />
-    );
-  else if (path === "/admin")
-    content = data.user ? (
-      <AdminDashboard
-        version={version}
-        action={action}
-        message={message}
-        onReload={() => reload((n) => n + 1)}
-        onSignOut={async () => {
-          try {
-            await fetch("/api/admin/auth", { method: "DELETE" });
-            if (data.demo) await api({ action: "demo", role: 0 });
-            else await auth?.auth.signOut();
-          } finally {
-            reload((n) => n + 1);
-            router.replace("/admin/login");
-          }
-        }}
-      />
-    ) : (
-      <AdminLogin
-        onSuccess={() => {
-          reload((n) => n + 1);
-          router.replace("/admin");
-        }}
-      />
-    );
   else if (
     ["/dashboard", "/notifications", "/list", "/organizations/new"].includes(
       path,
     )
   )
-    content = data.user ? (
+    content = !checked ? (
+      <main className="wrap inside" aria-busy="true">
+        Opening your dashboard…
+      </main>
+    ) : data.user ? (
       <Dashboard
         key={path + params.toString() + data.user}
         path={path}
@@ -487,6 +598,13 @@ export default function Site({ initial }: { initial?: any }) {
         action={action}
         message={message}
         card={card}
+        onDeleted={async () => {
+          await auth?.auth.signOut();
+          if (data.demo) await api({ action: "demo", role: 0 });
+          message("Your account was deleted.");
+          reload((n) => n + 1);
+          router.replace("/");
+        }}
       />
     ) : (
       <main className="wrap inside">
@@ -509,7 +627,9 @@ export default function Site({ initial }: { initial?: any }) {
         <h1>Shelters & rescues</h1>
         {data.organizations.map((o: any) => (
           <section className="panel" key={o.id}>
-            <h2>{o.name}</h2>
+            <h2>
+              <Link href={"/shelters/" + o.id}>{o.name}</Link>
+            </h2>
             <p>{o.description}</p>
             <div className="resultGrid">
               {data.pets
@@ -613,15 +733,40 @@ export default function Site({ initial }: { initial?: any }) {
         </section>
       </main>
     );
-  else
+  else if (pages[path]) content = (
+      <InfoPage path={path} text={data.settings["page:" + path]} />
+    );
+  else if (path === "/match") content = <Match data={data} card={card} />;
+  else if (path === "/volunteer")
+    content = <Volunteer data={data} action={action} />;
+  else if (path === "/resources")
+    content = <Resources articles={data.articles} />;
+  else if (path === "/contact" || path === "/report-abuse")
     content = (
+      <Contact key={path} abuse={path === "/report-abuse"} message={message} />
+    );
+  else if (path === "/reset-password")
+    content = <ResetPassword message={message} />;
+  else if (path === "/unsubscribe") content = <Unsubscribe message={message} />;
+  else if (path.startsWith("/agreement/"))
+    content = <PrintAgreement id={path.split("/")[2]} />;
+  else {
+    const [, section, key] = path.split("/");
+    const article =
+      section === "resources" && data.articles.find((a: any) => a.slug === key);
+    const org =
+      section === "shelters" && data.organizations.find((o: any) => o.id === key);
+    content = article ? (
+      <Article a={article} articles={data.articles} />
+    ) : org ? (
+      <Shelter o={org} data={data} card={card} action={action} />
+    ) : (
       <main className="wrap inside">
-        <h1>{info[path]?.[0] || "Page not found"}</h1>
-        <p>{info[path]?.[1]}</p>
+        <h1>Page not found</h1>
         <Link href="/">Back to home</Link>
       </main>
     );
-  const isAdminRoute = path === "/admin" || path === "/admin/login";
+  }
   if (isAdminRoute) {
     return (
       <>
@@ -642,6 +787,22 @@ export default function Site({ initial }: { initial?: any }) {
       <a className="skip" href="#content">
         Skip to content
       </a>
+      {staffRole && (
+        <div className="staffBar">
+          <div className="wrap">
+            <span>
+              Signed in as {staffRole === "admin" ? "administrator" : "moderator"}
+            </span>
+            {staffRole === "admin" && editLink && (
+              <Link href={editLink}>Edit this page</Link>
+            )}
+            <Link href="/admin">Admin dashboard</Link>
+          </div>
+        </div>
+      )}
+      {data?.settings?.announcement && (
+        <p className="announcement">{data.settings.announcement}</p>
+      )}
       <header>
         <div className="wrap head">
           <Brand />
@@ -663,11 +824,12 @@ export default function Site({ initial }: { initial?: any }) {
                 </Link>
                 <button
                   className="sign"
+                  aria-label="Account"
                   aria-expanded={account}
                   onClick={() => setAccount(!account)}
                 >
                   <UserRound size={16} />
-                  Account
+                  <span className="signLabel">Account</span>
                 </button>
                 {account && (
                   <div className="dropdown">
@@ -680,8 +842,8 @@ export default function Site({ initial }: { initial?: any }) {
                     <button
                       onClick={async () => {
                         try {
-                          if (data.demo) await api({ action: "demo", role: 0 });
-                          else await auth?.auth.signOut();
+                          await endSession(data.demo);
+                          setAdminIn(false);
                           setAccount(false);
                           reload((n) => n + 1);
                           router.push("/");
@@ -696,7 +858,11 @@ export default function Site({ initial }: { initial?: any }) {
                 )}
               </>
             ) : (
-              <button className="sign" onClick={login}>
+              <button
+                className="sign"
+                style={checked || error ? undefined : { visibility: "hidden" }}
+                onClick={login}
+              >
                 <UserRound size={15} /> Sign in
               </button>
             )}

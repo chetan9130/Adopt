@@ -236,7 +236,11 @@ export function Card({
             <Clock size={14} /> {days} {days === 1 ? "Day" : "Days"} Left
           </strong>
           <span>
-            {days <= 5 ? "At risk after countdown" : "Until euthanasia review"}
+            {!p.org
+              ? "Until their deadline"
+              : days <= 5
+                ? "At risk after countdown"
+                : "Until euthanasia review"}
           </span>
         </div>
       ) : isFoster ? (
@@ -371,12 +375,17 @@ export function Home({
         <div className="wrap heroInner">
           <div className="heroCopy">
             <h1>
-              Every Pet Deserves
-              <br />a Home
+              {data?.settings?.hero_title || (
+                <>
+                  Every Pet Deserves
+                  <br />a Home
+                </>
+              )}
               <Heart className="drawHeart" />
             </h1>
             <p className="heroSubtitle">
-              Help shelter pets get adopted before it&apos;s too late.
+              {data?.settings?.hero_subtitle ||
+                "Help shelter pets get adopted before it's too late."}
             </p>
             <svg
               className="heroUnderline"
@@ -400,6 +409,11 @@ export function Home({
               <Link href="/pets?species=Cat" className="heroPill">
                 <Cat size={18} />
                 Find a Cat
+                <ChevronRight size={15} />
+              </Link>
+              <Link href="/match" className="heroPill">
+                <Heart size={17} />
+                Find My Match
                 <ChevronRight size={15} />
               </Link>
               {data?.settings?.urgent_banner_enabled !== "false" && (
@@ -482,14 +496,22 @@ export function Home({
                           {featuredDays}{" "}
                           {featuredDays === 1 ? "Day" : "Days"} Left
                         </strong>
-                        <span>Until Euthanasia Review</span>
+                        <span>
+                          {featured.org
+                            ? "Until Euthanasia Review"
+                            : "To Find a New Home"}
+                        </span>
                       </div>
                     </div>
                     <p>
                       If {featured.name} isn&apos;t adopted or placed in a
                       foster home within {featuredDays}{" "}
-                      {featuredDays === 1 ? "day" : "days"}, they will be{" "}
-                      <b>at risk of euthanasia.</b>
+                      {featuredDays === 1 ? "day" : "days"}, they will{" "}
+                      {featured.org ? (
+                        <b>be at risk of euthanasia.</b>
+                      ) : (
+                        <b>lose their current home.</b>
+                      )}
                     </p>
                   </div>
                 ) : (
@@ -672,6 +694,30 @@ export function Home({
           </div>
           <Stories stories={data.stories.slice(0, 3)} />
         </section>
+
+        {data.articles.length > 0 && (
+          <section>
+            <div className="sectionHead">
+              <h2>Pet Care Resources</h2>
+              <Link href="/resources">
+                View all resources <ArrowRight />
+              </Link>
+            </div>
+            <div className="articleGrid">
+              {data.articles.slice(0, 3).map((a: any) => (
+                <Link className="articleCard" key={a.slug} href={"/resources/" + a.slug}>
+                  {a.photo && <img src={a.photo} alt="" loading="lazy" />}
+                  <small>
+                    {a.category}
+                    {a.demo ? " · Demo article" : ""}
+                  </small>
+                  <h3>{a.title}</h3>
+                  <p>{a.excerpt}</p>
+                </Link>
+              ))}
+            </div>
+          </section>
+        )}
       </main>
     </>
   );

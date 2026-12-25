@@ -22,6 +22,7 @@ import {
   ChevronDown,
 } from "lucide-react";
 import { api, formData, postal } from "./client";
+import { currency, distanceUnit, money } from "./region";
 import { age, matches, urgent, daysLeft } from "./filter";
 
 export function Select({
@@ -60,11 +61,15 @@ export function FilterFields({
   return (
     <>
       <label>
+        Keyword
+        <input name="q" defaultValue={f.q} />
+      </label>
+      <label>
         City or {postal}
         <input name="location" defaultValue={f.location} />
       </label>
       {[
-        ["distance", "Distance (miles)", ["5", "10", "25", "50", "100"]],
+        ["distance", `Distance (${distanceUnit})`, ["5", "10", "25", "50", "100"]],
         ["species", "Pet type", ["Dog", "Cat", "Other"]],
         ["breed", "Breed", [...new Set([...breeds, f.breed].filter(Boolean))]],
         ["age", "Age", ["Young", "Adult", "Senior"]],
@@ -72,6 +77,10 @@ export function FilterFields({
         ["size", "Size", ["Small", "Medium", "Large"]],
         ["compat", "Good with", ["Children", "Dogs", "Cats"]],
         ["needs", "Special needs", ["yes"]],
+        ["vaccinated", "Vaccinated", ["yes"]],
+        ["sterilized", "Spayed or neutered", ["yes"]],
+        ["house_trained", "House-trained", ["yes"]],
+        ["mixed", "Mixed breed", ["yes"]],
         ["source", "Listing source", ["Shelter", "Private owner"]],
         ["urgent", "Urgent only", ["yes"]],
       ].map(([k, l, items]: any) => (
@@ -103,7 +112,7 @@ export function Browse({
 
   const [alerts, setAlerts] = useState(false);
   const [quickFilter, setQuickFilter] = useState<"" | "soon" | "foster">("");
-  const [sortBy, setSortBy] = useState<"deadline" | "age" | "name">("deadline");
+  const [sortBy, setSortBy] = useState<"deadline" | "newest" | "age" | "name">("deadline");
   const [visibleCount, setVisibleCount] = useState(9);
 
   // Base matches without species so species tabs show accurate counts
@@ -150,6 +159,8 @@ export function Browse({
       if (da !== db) return da - db;
       return a.name.localeCompare(b.name);
     }
+    if (sortBy === "newest")
+      return Date.parse(b.created) - Date.parse(a.created);
     if (sortBy === "age") return (a.months || 0) - (b.months || 0);
     return a.name.localeCompare(b.name);
   });
@@ -261,10 +272,11 @@ export function Browse({
                 aria-label="Sort pets"
                 value={sortBy}
                 onChange={(e) =>
-                  setSortBy(e.target.value as "deadline" | "age" | "name")
+                  setSortBy(e.target.value as typeof sortBy)
                 }
               >
                 <option value="deadline">Sort by Soonest Deadline</option>
+                <option value="newest">Sort by Newest</option>
                 <option value="age">Sort by Youngest</option>
                 <option value="name">Sort by Name (A–Z)</option>
               </select>
@@ -411,7 +423,13 @@ export function Profile({
   onFav,
   action,
   message,
+  account,
+  similar,
+  login,
 }: {
+  account: any;
+  similar: React.ReactNode[];
+  login: (next: string) => void;
   p: any;
   fav: boolean;
   onFav: any;
@@ -421,8 +439,15 @@ export function Profile({
   const params = useSearchParams();
   const [photo, setPhoto] = useState(0);
   const [mode, setMode] = useState(
-    params.get("intent") === "foster" ? "foster" : "",
+    ["foster", "apply", "ask"].includes(params.get("intent") || "")
+      ? params.get("intent")!
+      : "",
   );
+  // Sign in first, then return to this pet with the same form open.
+  const start = (next: string) => {
+    if (!account) return login(`/pets/${p.id}?intent=${next}`);
+    setMode(mode === next ? "" : next);
+  };
   const panelRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (mode && panelRef.current) {
@@ -491,8 +516,42 @@ export function Profile({
             {p.needs ? "Has special care needs." : ""}{" "}
             {p.compat.length ? "Good with " + p.compat.join(", ") + "." : ""}
           </p>
+          <dl className="facts">
+            {[
+              ["Vaccinated", p.vaccinated],
+              ["Spayed or neutered", p.sterilized],
+              ["House-trained", p.house_trained],
+              ["Mixed breed", p.mixed],
+              ["Weight", p.weight_kg && p.weight_kg + " kg"],
+              ["Energy", p.energy],
+              ["Adoption fee", p.fee_cents ? money(p.fee_cents) : "None listed"],
+            ].map(([k, v]) => (
+              <div key={k}>
+                <dt>{k}</dt>
+                <dd>{v === true ? "Yes" : v === false ? "No" : v || "Ask caregiver"}</dd>
+              </div>
+            ))}
+          </dl>
+          {p.requirements && (
+            <>
+              <h3>The home {p.name} needs</h3>
+              <p>{p.requirements}</p>
+            </>
+          )}
+          {p.rehome_reason && (
+            <>
+              <h3>Reason for rehoming</h3>
+              <p>{p.rehome_reason}</p>
+            </>
+          )}
           <h3>Caregiver</h3>
-          <p>{p.caregiver || "Private owner"}</p>
+          <p>
+            {p.org ? (
+              <Link className="textLink" href={"/shelters/" + p.org}>{p.caregiver}</Link>
+            ) : (
+              "Private owner"
+            )}
+          </p>
 
           <div className="profileActionCard">
             {days !== null && (
@@ -503,7 +562,7 @@ export function Profile({
                 </strong>
                 <p>
                   Help {p.name} find a loving home before their
-                  shelter-confirmed deadline.
+                  reviewed deadline.
                 </p>
               </div>
             )}
@@ -513,7 +572,7 @@ export function Profile({
                 <button
                   type="button"
                   className="red profileBtnPrimary"
-                  onClick={() => setMode(mode === "apply" ? "" : "apply")}
+                  onClick={() => start("apply")}
                 >
                   Adopt Me
                 </button>
@@ -522,11 +581,18 @@ export function Profile({
                 <button
                   type="button"
                   className="profileBtnOutline"
-                  onClick={() => setMode(mode === "foster" ? "" : "foster")}
+                  onClick={() => start("foster")}
                 >
                   Foster Me
                 </button>
               )}
+              <button
+                type="button"
+                className="profileBtnOutline"
+                onClick={() => start("ask")}
+              >
+                Ask a Question
+              </button>
               <button
                 type="button"
                 className="profileBtnOutline"
@@ -564,7 +630,8 @@ export function Profile({
               <h3>Support {p.caregiver || "this caregiver"}</h3>
               <p>
                 Every contribution helps cover food, veterinary care, and
-                shelter support for {p.name} and other rescue pets.
+                shelter support for {p.name} and other rescue pets. This records a
+                pledge. No payment is taken here.
               </p>
               <div className="donateAmounts">
                 {[15, 25, 50, 100].map((amt) => (
@@ -576,7 +643,7 @@ export function Profile({
                       try {
                         await api({ action: "donate", pet: p.id, amount: amt });
                         message(
-                          `Thank you! Your $${amt} pledge for ${p.caregiver || p.name} has been recorded.`,
+                          `Thank you! Your ${currency}${amt} pledge for ${p.caregiver || p.name} has been recorded.`,
                         );
                         setMode("");
                       } catch (err: any) {
@@ -584,7 +651,8 @@ export function Profile({
                       }
                     }}
                   >
-                    ${amt}
+                    {currency}
+                    {amt}
                   </button>
                 ))}
               </div>
@@ -599,7 +667,31 @@ export function Profile({
             </div>
           )}
 
-          {(mode === "apply" || mode === "foster" || mode === "report") && (
+          {mode === "ask" && account && (
+            <form
+              className="panel formGrid"
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (
+                  await action(
+                    { action: "message", pet: p.id, ...formData(e.currentTarget) },
+                    "Question sent. Replies appear under Messages in your dashboard.",
+                  )
+                )
+                  setMode("");
+              }}
+            >
+              <label>
+                Your question about {p.name}
+                <textarea name="body" required maxLength={2000} />
+              </label>
+              <button className="red">Send question</button>
+              <button type="button" onClick={() => setMode("")}>
+                Cancel
+              </button>
+            </form>
+          )}
+          {((["apply", "foster"].includes(mode) && account) || mode === "report") && (
             <form
               className="panel formGrid"
               onSubmit={async (e) => {
@@ -639,15 +731,15 @@ export function Profile({
                 <>
                   <label>
                     Your full name
-                    <input name="full_name" required placeholder="Alex Morgan" />
+                    <input name="full_name" required autoComplete="name" defaultValue={account?.display_name} />
                   </label>
                   <label>
                     Phone number
-                    <input name="phone" type="tel" required placeholder="(555) 123-4567" />
+                    <input name="phone" type="tel" required autoComplete="tel" defaultValue={account?.phone} />
                   </label>
                   <label>
                     Living space
-                    <select name="housing" required defaultValue="">
+                    <select name="housing" required defaultValue={account?.housing || ""}>
                       <option value="" disabled>Select housing…</option>
                       <option value="House with fenced yard">House with fenced yard</option>
                       <option value="House without fenced yard">House without fenced yard</option>
@@ -657,7 +749,7 @@ export function Profile({
                   </label>
                   <label>
                     Own or rent?
-                    <select name="own_or_rent" required defaultValue="">
+                    <select name="own_or_rent" required defaultValue={account?.own_or_rent || ""}>
                       <option value="" disabled>Select…</option>
                       <option value="Own">Own</option>
                       <option value="Rent (pets allowed)">Rent (pets allowed)</option>
@@ -668,6 +760,7 @@ export function Profile({
                     Other pets or children at home
                     <input
                       name="other_pets"
+                      defaultValue={account?.other_pets}
                       placeholder="e.g. 1 calm cat, no children"
                     />
                   </label>
@@ -684,6 +777,12 @@ export function Profile({
                   name={mode === "report" ? "reason" : "message"}
                 />
               </label>
+              {mode !== "report" && (
+                <label className="check">
+                  <input type="checkbox" required /> Share these details with the caregiver
+                  and site moderators to review my application.
+                </label>
+              )}
               <button className="red">
                 {mode === "apply"
                   ? "Submit adoption application"
@@ -699,6 +798,12 @@ export function Profile({
           </div>
         </section>
       </div>
+      {similar.length > 0 && (
+        <section className="similar">
+          <h2>Similar pets</h2>
+          <div className="resultGrid">{similar}</div>
+        </section>
+      )}
     </main>
   );
 }
